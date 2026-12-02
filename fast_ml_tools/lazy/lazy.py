@@ -496,9 +496,28 @@ class LazyNet:
             visualize: bool = True,
             save_concat_path: str = None,
             save_mask_path: str = None,
+            save_overlay_path: str = None,
+            overlay_color: tuple[int] = (0, 255, 0),
+            overlay_strength: float = 0.5,
             return_probabilities: bool = False
     ):
-        """Предсказание для одного изображения."""
+        """
+        Предсказание для одного изображения.
+
+        Args:
+            image_path: Путь к изображению
+            threshold: Порог для бинаризации
+            visualize: Показывать ли окно с визуализацией
+            save_concat_path: Путь для сохранения конкатенации (оригинал + маска)
+            save_mask_path: Путь для сохранения бинарной маски
+            save_overlay_path: Путь для сохранения оверлея (маска, наложенная на изображение)
+            overlay_color: Цвет оверлея в RGB, например (0, 255, 0)
+            overlay_strength: Прозрачность оверлея (0-1)
+            return_probabilities: Вернуть ли карту вероятностей
+
+        Returns:
+            binary_mask или (binary_mask, prob_map)
+        """
         # Загружаем изображение
         image_cv = cv2.imread(image_path)
         if image_cv is None:
@@ -515,6 +534,23 @@ class LazyNet:
             os.makedirs(os.path.dirname(save_mask_path) or '.', exist_ok=True)
             cv2.imwrite(save_mask_path, binary_mask * 255)
             print(f'Mask saved to {save_mask_path}')
+
+        if save_overlay_path:
+            try:
+                overlay_img = create_overlay_cv2(
+                    image_rgb,
+                    binary_mask,
+                    color=overlay_color,
+                    alpha=overlay_strength
+                )
+                h, w = image_rgb.shape[:2]
+                if overlay_img.shape[:2] != (h, w):
+                    overlay_img = cv2.resize(overlay_img, (w, h))
+                os.makedirs(os.path.dirname(save_overlay_path) or '.', exist_ok=True)
+                cv2.imwrite(save_overlay_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
+                print(f'Overlay saved to {save_overlay_path}')
+            except Exception as ex:
+                print(f"Ошибка сохранения оверлея: {ex}")
 
         if visualize or save_concat_path:
             show_segmentation(
