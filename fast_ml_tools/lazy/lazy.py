@@ -64,6 +64,7 @@ class LazyNet:
             loss_name: str = None,
             loss_class: type[nn.Module] | None = None,
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
+            image_size: tuple = (512, 512),
             train_img_dirs: list[str] = None,
             train_mask_dirs: list[str] = None,
             val_img_dirs: list[str] = None,
@@ -114,9 +115,10 @@ class LazyNet:
         self.metric_names = metric_names
 
         # Аугментации нужны всегда
+        self.image_size = image_size
         aug_fn = augmentation_fn
-        self.train_augmentation = aug_fn(phase='train', size=(512, 512))
-        self.val_augmentation = aug_fn(phase='valid', size=(512, 512))
+        self.train_augmentation = aug_fn(phase='train', size=image_size)
+        self.val_augmentation = aug_fn(phase='valid', size=image_size)
 
         # 2. Датасеты и Лоадеры
         self.train_loader = None
@@ -287,7 +289,7 @@ class LazyNet:
     def export_to_onnx(
             self,
             onnx_path: str = './lazy_data/models/model.onnx',
-            input_shape: tuple = (1, 3, 512, 512),
+            input_shape: tuple = None,
             opset_version: int = 17,
             dynamic_axes: dict = None
     ):
@@ -296,12 +298,17 @@ class LazyNet:
 
         Args:
             onnx_path: Путь для сохранения ONNX модели
-            input_shape: Форма входного тензора (batch, channels, height, width)
+            input_shape: Форма входного тензора (batch, channels, height, width).
+                По умолчанию выводится из self.image_size: (1, 3, H, W)
             opset_version: Версия ONNX opset
             dynamic_axes: Словарь для динамических осей (опционально)
         """
         if self.model is None:
             raise RuntimeError("Модель не инициализирована. Невозможно выполнить экспорт.")
+
+        if input_shape is None:
+            # Высоту/ширину берём из image_size, количество каналов по умолчанию 3
+            input_shape = (1, 3, self.image_size[0], self.image_size[1])
 
         # Устанавливаем режим eval
         self.model.eval()

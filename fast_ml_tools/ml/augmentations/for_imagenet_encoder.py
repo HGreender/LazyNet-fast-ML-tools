@@ -120,6 +120,15 @@ def get_lungs_imagenet_encoder_augmentation(
         size=(512, 512)
 ):
     """Агрессивные аугментации, важные для медицинских снимков лёгких"""
+    # Параметры кропа задаются как доля от целевого размера size
+    # (исходные пропорции 350/512 и 500/512 для size=(512, 512))
+    crop_height = int(round(size[0] * 350 / 512))
+    crop_width = int(round(size[1] * 350 / 512))
+    min_max_crop_height = (
+        int(round(size[0] * 350 / 512)),
+        int(round(size[0] * 500 / 512)),
+    )
+
     if phase == 'train':
         return A.Compose([
             A.Resize(size[0], size[1]),
@@ -135,10 +144,10 @@ def get_lungs_imagenet_encoder_augmentation(
             ),
 
             A.OneOf([
-                A.RandomCrop(height=350, width=350),
+                A.RandomCrop(height=crop_height, width=crop_width),
                 A.RandomSizedCrop(
-                    min_max_height=(350, 500),  # ← диапазон высоты кропа
-                    size=(512, 512),  # ← целевой размер после ресайза
+                    min_max_height=min_max_crop_height,  # ← диапазон высоты кропа
+                    size=size,  # ← целевой размер после ресайза
                     w2h_ratio=1.0,  # ← ГАРАНТИРУЕТ квадратный кроп (сохраняет пропорции)
                     interpolation=cv2.INTER_LINEAR,
                     mask_interpolation=cv2.INTER_NEAREST
