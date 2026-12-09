@@ -129,6 +129,8 @@ def tiled_predict_probs(
         device=None,
         batch_size: int = 8,
         class_idx: int = 0,
+        mean: list | None = None,
+        std: list | None = None
 ) -> np.ndarray:
     """
     Карта вероятностей в нативном разрешении изображения по перекрывающимся тайлам.
@@ -146,6 +148,8 @@ def tiled_predict_probs(
         device: устройство для тензора.
         batch_size: число тайлов на один forward.
         class_idx: индекс класса для многоканального выхода.
+        mean/std: нормализация по каналам (как A.Normalize в аугментации обучения);
+            None -> без нормализации (вход [0, 1]).
 
     Returns:
         Карта вероятностей (H, W) float32 в [0, 1] в нативном масштабе.
@@ -168,6 +172,8 @@ def tiled_predict_probs(
 
     was_training = model.training
     model.eval()
+    if mean is not None and std is None:
+        raise ValueError("std должен быть задан вместе с mean")
     tile_probs = []
     with torch.no_grad():
         for i in range(0, len(tiles), batch_size):
@@ -177,6 +183,14 @@ def tiled_predict_probs(
                 batch = torch.from_numpy(batch_np[:, None, :, :])
             else:
                 batch = torch.from_numpy(batch_np).permute(0, 3, 1, 2)
+            if mean is not None:
+                if len(mean) != batch.shape[1] or len(std) != batch.shape[1]:
+                    raise ValueError(
+                        f"mean/std должны быть по числу каналов модели ({batch.shape[1]}), "
+                        f"получено mean={mean}, std={std}")
+                mean_t = torch.tensor(mean, dtype=torch.float32).view(1, -1, 1, 1)
+                std_t = torch.tensor(std, dtype=torch.float32).view(1, -1, 1, 1)
+                batch = (batch - mean_t) / std_t
             if device is not None:
                 batch = batch.to(device)
             output = model(batch)

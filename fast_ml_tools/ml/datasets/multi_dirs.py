@@ -4,7 +4,7 @@ import random
 import cv2
 import numpy as np
 import torch
-from torch.utils.data import Dataset, WeightedRandomSampler
+from torch.utils.data import Dataset, WeightedRandomSampler, Sampler
 
 from fast_ml_tools.ml.utils.tiling import (compute_tile_starts,
                                            crop_tile_padded,
@@ -39,6 +39,76 @@ def _build_tile_samples(samples, tile_size, tile_stride):
         tile_samples.extend((img_path, mask_path, y0, x0) for (y0, x0) in starts)
         tile_counts.append(len(starts))
     return tile_samples, tile_counts
+
+
+def _mask_boxes(mask_bin: np.ndarray, min_pixels_threshold: int) -> list[tuple[int, int]]:
+    """Центры (cy, cx) связных компонент бинарной маски с площадью >= min_pixels_threshold."""
+    num, _, stats, _ = cv2.connectedComponentsWithStats(mask_bin.astype(np.uint8), connectivity=8)
+    boxes = []
+    for i in range(1, num):
+        left, top, bw, bh, area = stats[i]
+        if area >= min_pixels_threshold:
+            boxes.append((top + bh // 2, left + bw // 2))
+    return boxes
+
+
+def _build_random_crops(samples, tile_size, crops_per_page, seed, epoch,
+                        min_pixels_threshold, positive_crop_prob):
+    """
+    Генерирует случайные кропы target size в нативном масштабе на одну эпоху.
+
+    С вероятностью positive_crop_prob центр кропа берётся из GT-бабла (с джиттером
+    +-tile_size/4), чтобы кроп гарантированно содержал бабл; иначе центр равномерный
+    по странице. Кропы могут выходить за края страницы (в __getitem__ дополняются нулями).
+
+    Returns:
+        (crops, crop_positive): crops - список (img_path, mask_path, y0, x0);
+        crop_positive - список bool: содержит ли кроп хотя бы min_pixels_threshold
+        positive-пикселей.
+    """
+    rng = np.random.default_rng(seed + epoch)
+    crops = []
+    crop_positive = []
+    for img_path, mask_path in samples:
+        mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
+        if mask is None:
+            raise FileNotFoundError(f"Could not read mask: {mask_path}")
+        h, w = mask.shape[:2]
+        mask_bin = mask > 127
+        boxes = _mask_boxes(mask_bin, min_pixels_threshold)
+        for _ in range(crops_per_page):
+            if boxes and rng.random() < positive_crop_prob:
+                cy, cx = boxes[int(rng.integers(len(boxes)))]
+                jitter = tile_size // 4
+                y0 = int(np.clip(cy - tile_size // 2 + int(rng.integers(-jitter, jitter + 1)), 0, max(0, h - 1)))
+                x0 = int(np.clip(cx - tile_size // 2 + int(rng.integers(-jitter, jitter + 1)), 0, max(0, w - 1)))
+            else:
+                y0 = int(rng.integers(0, max(1, h)))
+                x0 = int(rng.integers(0, max(1, w)))
+            y1, x1 = min(y0 + tile_size, h), min(x0 + tile_size, w)
+            crops.append((img_path, mask_path, y0, x0))
+            crop_positive.append(int(mask_bin[y0:y1, x0:x1].sum()) >= min_pixels_threshold)
+    return crops, crop_positive
+
+
+class CropWeightedSampler(Sampler):
+    """
+    Сэмплер для random-crop датасетов: веса читаются из датасета в начале каждой
+    эпохи (после set_epoch), поэтому остаются синхронными с перегенерированными кропами.
+    """
+
+    def __init__(self, dataset, positive_weight: float = 5.0):
+        self.dataset = dataset
+        self.positive_weight = positive_weight
+
+    def __iter__(self):
+        weights = torch.tensor([self.positive_weight if p else 1.0
+                                for p in self.dataset.crop_positive], dtype=torch.float32)
+        idx = torch.multinomial(weights, num_samples=len(self.dataset), replacement=True)
+        return iter(idx.tolist())
+
+    def __len__(self):
+        return len(self.dataset)
 
 
 def _prepare_sample(image, mask, augmentation):
@@ -127,7 +197,12 @@ class MultiDirsDataset(Dataset):
             augmentation=None,
             mask_suffix: str | list[str] = "",
             tile_size: int = None,
-            tile_stride: int | float | None = None
+            tile_stride: int | float | None = None,
+            tile_mode: str = "random",
+            crops_per_page: int = 1,
+            positive_crop_prob: float = 0.5,
+            crop_seed: int = 0,
+            min_pixels_threshold: int = 10
     ):
         """
         Args:
@@ -139,6 +214,12 @@ class MultiDirsDataset(Dataset):
             tile_size: Сторона тайла для обучения по тайлам (опционально).
             tile_stride: Шаг между тайлами: пиксели или доля в (0, 1] от
                          tile_size; по умолчанию tile_size * 3 // 4.
+            tile_mode: 'random' - случайные кропы target size на эпоху (по умолчанию),
+                       'grid' - сетка перекрывающихся тайлов.
+            crops_per_page: Число кропов на страницу в режиме 'random'.
+            positive_crop_prob: Вероятность того, что центр кропа берётся из GT-бабла.
+            crop_seed: Seed генерации кропов.
+            min_pixels_threshold: Минимум positive-пикселей для positive-кропа.
         """
         if len(img_dirs) != len(mask_dirs):
             raise ValueError(f"Количество папок с изображениями ({len(img_dirs)}) "
@@ -177,13 +258,40 @@ class MultiDirsDataset(Dataset):
 
         self.tile_size = tile_size
         self.tile_stride = tile_stride
-        self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
+        self.tile_mode = tile_mode if tile_size else None
+        if self.tile_mode not in (None, "random", "grid"):
+            raise ValueError(f"tile_mode должен быть 'random' или 'grid', получен {tile_mode}")
+        self.crops_per_page = crops_per_page
+        self.positive_crop_prob = positive_crop_prob
+        self.crop_seed = crop_seed
+        self.min_pixels_threshold = min_pixels_threshold
+        if self.tile_mode == "random":
+            self.crops, self.crop_positive = _build_random_crops(
+                self.samples, tile_size, crops_per_page, crop_seed, 0,
+                min_pixels_threshold, positive_crop_prob)
+            self.tile_counts = [crops_per_page] * len(self.samples)
+            self.tile_samples = self.crops
+        else:
+            self.crops, self.crop_positive = None, None
+            self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
 
     def __len__(self):
         return len(self.tile_samples)
 
+    def set_epoch(self, epoch: int):
+        """Перегенерирует случайные кропы для указанной эпохи (только tile_mode='random')."""
+        if self.tile_mode != "random":
+            return
+        self.crops, self.crop_positive = _build_random_crops(
+            self.samples, self.tile_size, self.crops_per_page, self.crop_seed, epoch,
+            self.min_pixels_threshold, self.positive_crop_prob)
+        self.tile_samples = self.crops
+
     def __getitem__(self, idx):
-        img_path, mask_path, y0, x0 = self.tile_samples[idx]
+        if self.tile_mode == "random":
+            img_path, mask_path, y0, x0 = self.crops[idx]
+        else:
+            img_path, mask_path, y0, x0 = self.tile_samples[idx]
 
         # Чтение изображения
         image = cv2.imread(img_path)
@@ -214,7 +322,12 @@ class MultiDirsDatasetFromSamples(Dataset):
     """
 
     def __init__(self, samples: list[tuple[str, str]], augmentation=None,
-                 tile_size: int = None, tile_stride: int | float | None = None):
+                 tile_size: int = None, tile_stride: int | float | None = None,
+                 tile_mode: str = "random",
+                 crops_per_page: int = 1,
+                 positive_crop_prob: float = 0.5,
+                 crop_seed: int = 0,
+                 min_pixels_threshold: int = 10):
         """
         Args:
             samples: Список кортежей (img_path, mask_path)
@@ -222,18 +335,51 @@ class MultiDirsDatasetFromSamples(Dataset):
             tile_size: Сторона тайла для обучения по тайлам (опционально).
             tile_stride: Шаг между тайлами: пиксели или доля в (0, 1] от
                          tile_size; по умолчанию tile_size * 3 // 4.
+            tile_mode: 'random' - случайные кропы target size на эпоху (по умолчанию),
+                       'grid' - сетка перекрывающихся тайлов.
+            crops_per_page: Число кропов на страницу в режиме 'random'.
+            positive_crop_prob: Вероятность того, что центр кропа берётся из GT-бабла.
+            crop_seed: Seed генерации кропов.
+            min_pixels_threshold: Минимум positive-пикселей для positive-кропа.
         """
         self.samples = samples
         self.augmentation = augmentation
         self.tile_size = tile_size
         self.tile_stride = tile_stride
-        self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
+        self.tile_mode = tile_mode if tile_size else None
+        if self.tile_mode not in (None, "random", "grid"):
+            raise ValueError(f"tile_mode должен быть 'random' или 'grid', получен {tile_mode}")
+        self.crops_per_page = crops_per_page
+        self.positive_crop_prob = positive_crop_prob
+        self.crop_seed = crop_seed
+        self.min_pixels_threshold = min_pixels_threshold
+        if self.tile_mode == "random":
+            self.crops, self.crop_positive = _build_random_crops(
+                self.samples, tile_size, crops_per_page, crop_seed, 0,
+                min_pixels_threshold, positive_crop_prob)
+            self.tile_counts = [crops_per_page] * len(self.samples)
+            self.tile_samples = self.crops
+        else:
+            self.crops, self.crop_positive = None, None
+            self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
 
     def __len__(self):
         return len(self.tile_samples)
 
+    def set_epoch(self, epoch: int):
+        """Перегенерирует случайные кропы для указанной эпохи (только tile_mode='random')."""
+        if self.tile_mode != "random":
+            return
+        self.crops, self.crop_positive = _build_random_crops(
+            self.samples, self.tile_size, self.crops_per_page, self.crop_seed, epoch,
+            self.min_pixels_threshold, self.positive_crop_prob)
+        self.tile_samples = self.crops
+
     def __getitem__(self, idx):
-        img_path, mask_path, y0, x0 = self.tile_samples[idx]
+        if self.tile_mode == "random":
+            img_path, mask_path, y0, x0 = self.crops[idx]
+        else:
+            img_path, mask_path, y0, x0 = self.tile_samples[idx]
 
         # Чтение изображения
         image = cv2.imread(img_path)
@@ -271,6 +417,10 @@ def create_weighted_sampler(dataset: MultiDirsDatasetFromSamples,
     Returns:
         WeightedRandomSampler
     """
+    if getattr(dataset, 'tile_mode', None) == 'random':
+        print(f"WeightedSampler: random-crop mode, positive_weight={positive_weight}")
+        return CropWeightedSampler(dataset, positive_weight=positive_weight)
+
     weights = []
     positive_count = 0
     negative_count = 0
@@ -308,7 +458,11 @@ def create_train_val_datasets_from_multiple_dirs(
         stratify_by_mask: bool = False,
         min_pixels_threshold: int = 10,
         tile_size: int = None,
-        tile_stride: int | float | None = None
+        tile_stride: int | float | None = None,
+        tile_mode: str = "random",
+        crops_per_page: int = 1,
+        positive_crop_prob: float = 0.5,
+        crop_seed: int = None
 ) -> tuple[MultiDirsDatasetFromSamples, MultiDirsDatasetFromSamples]:
     """
     Создаёт тренировочный и валидационный датасеты из нескольких папок с изображениями и масками.
@@ -325,6 +479,10 @@ def create_train_val_datasets_from_multiple_dirs(
                      Например, "_mask" или ["_mask", "_seg", ""]
         stratify_by_mask: Если True, выполняет стратификацию по наличию объектов в маске
         min_pixels_threshold: Минимальное количество пикселей в маске для считания сэмпла positive
+        tile_mode: 'random' - случайные кропы на эпоху (по умолчанию), 'grid' - сетка тайлов.
+        crops_per_page: Число кропов на страницу в режиме 'random'.
+        positive_crop_prob: Вероятность того, что центр кропа берётся из GT-бабла.
+        crop_seed: Seed генерации кропов; по умолчанию seed.
 
     Returns:
         Кортеж (train_dataset, val_dataset)
@@ -431,14 +589,24 @@ def create_train_val_datasets_from_multiple_dirs(
         samples=train_samples,
         augmentation=train_augmentation,
         tile_size=tile_size,
-        tile_stride=tile_stride
+        tile_stride=tile_stride,
+        tile_mode=tile_mode,
+        crops_per_page=crops_per_page,
+        positive_crop_prob=positive_crop_prob,
+        crop_seed=seed if crop_seed is None else crop_seed,
+        min_pixels_threshold=min_pixels_threshold
     )
 
     val_dataset = MultiDirsDatasetFromSamples(
         samples=val_samples,
         augmentation=val_augmentation,
         tile_size=tile_size,
-        tile_stride=tile_stride
+        tile_stride=tile_stride,
+        tile_mode=tile_mode,
+        crops_per_page=crops_per_page,
+        positive_crop_prob=positive_crop_prob,
+        crop_seed=seed if crop_seed is None else crop_seed,
+        min_pixels_threshold=min_pixels_threshold
     )
 
     return train_dataset, val_dataset

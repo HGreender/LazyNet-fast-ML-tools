@@ -19,6 +19,17 @@ from fast_ml_tools.ml.utils import (preprocess_image_array_for_model,
                                     get_device,
                                     resolve_stride,
                                     tiled_predict_probs)
+from albumentations import Normalize
+
+
+def _norm_from_augmentation(augmentation):
+    """Достаёт (mean, std) из A.Normalize в пайплайне аугментации; (None, None) если нет."""
+    if augmentation is None:
+        return None, None
+    for t in getattr(augmentation, 'transforms', None) or []:
+        if isinstance(t, Normalize):
+            return list(t.mean), list(t.std)
+    return None, None
 from fast_ml_tools.ml.models import (efficientnetb4_unet,
                                      efficientnetb4_unet_1_channel,
                                      efficientnetb4_unetpp,
@@ -69,6 +80,9 @@ class LazyNet:
             image_size: tuple = (512, 512),
             tile_size: int = None,
             tile_stride: int | float | None = None,
+            tile_mode: str = "random",
+            crops_per_page: int = 1,
+            positive_crop_prob: float = 0.5,
             train_img_dirs: list[str] = None,
             train_mask_dirs: list[str] = None,
             val_img_dirs: list[str] = None,
@@ -123,9 +137,14 @@ class LazyNet:
         # Тайлинг: обучение и инференс по перекрывающимся тайлам в нативном масштабе
         self.tile_size = tile_size
         self.tile_stride = resolve_stride(tile_size, tile_stride) if tile_size is not None else None
+        self.tile_mode = tile_mode
+        self.crops_per_page = crops_per_page
+        self.positive_crop_prob = positive_crop_prob
         aug_fn = augmentation_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
+        # Нормализация для тайлового инференса: та же, что в val-аугментации обучения
+        self._tiled_mean, self._tiled_std = _norm_from_augmentation(self.val_augmentation)
 
         # 2. Датасеты и Лоадеры
         self.train_loader = None
@@ -149,7 +168,10 @@ class LazyNet:
                     stratify_by_mask=self.stratify_by_mask,
                     min_pixels_threshold=self.min_pixels_threshold,
                     tile_size=self.tile_size,
-                    tile_stride=self.tile_stride
+                    tile_stride=self.tile_stride,
+                    tile_mode=self.tile_mode,
+                    crops_per_page=self.crops_per_page,
+                    positive_crop_prob=self.positive_crop_prob
                 )
             else:
                 if len(val_img_dirs) != len(val_mask_dirs):
@@ -161,7 +183,10 @@ class LazyNet:
                     augmentation=self.train_augmentation,
                     mask_suffix=self.mask_suffix,
                     tile_size=self.tile_size,
-                    tile_stride=self.tile_stride
+                    tile_stride=self.tile_stride,
+                    tile_mode=self.tile_mode,
+                    crops_per_page=self.crops_per_page,
+                    positive_crop_prob=self.positive_crop_prob
                 )
                 self.val_dataset = MultiDirsDataset(
                     img_dirs=val_img_dirs,
@@ -169,7 +194,10 @@ class LazyNet:
                     augmentation=self.val_augmentation,
                     mask_suffix=self.mask_suffix,
                     tile_size=self.tile_size,
-                    tile_stride=self.tile_stride
+                    tile_stride=self.tile_stride,
+                    tile_mode=self.tile_mode,
+                    crops_per_page=self.crops_per_page,
+                    positive_crop_prob=self.positive_crop_prob
                 )
 
             if self.train_dataset:
@@ -479,6 +507,8 @@ class LazyNet:
                 tile_size=self.tile_size,
                 stride=self.tile_stride,
                 device=self.device,
+                mean=self._tiled_mean,
+                std=self._tiled_std,
             )
             binary_mask = (prob_map >= threshold).astype(np.uint8)
             if return_probabilities:
@@ -756,6 +786,8 @@ class LazyNet:
                             tile_size=self.tile_size,
                             stride=self.tile_stride,
                             device=self.device,
+                            mean=self._tiled_mean,
+                            std=self._tiled_std,
                         )
                         orig_w, orig_h = item['original_size']
                         name, ext = os.path.splitext(item['filename'])

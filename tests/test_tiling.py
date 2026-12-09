@@ -6,6 +6,7 @@ import torch.nn as nn
 
 from fast_ml_tools import LazyNet
 from fast_ml_tools.ml.datasets.multi_dirs import (MultiDirsDataset,
+                                                  CropWeightedSampler,
                                                   create_train_val_datasets_from_multiple_dirs,
                                                   create_weighted_sampler)
 from fast_ml_tools.ml.utils.tiling import (compute_tile_starts,
@@ -142,7 +143,7 @@ def test_multi_dirs_dataset_tiling(tmp_path):
     assert len(ds_plain) == 2
 
     ds = MultiDirsDataset([img_dir], [mask_dir], mask_suffix='_mask',
-                          tile_size=128, tile_stride=96)
+                          tile_size=128, tile_stride=96, tile_mode='grid')
     # старты для 300: [0, 96, 172]; для 200: [0, 72] -> 6 тайлов на пару
     assert len(ds) == 12
     image, mask = ds[0]
@@ -160,7 +161,7 @@ def test_multi_dirs_dataset_tiling(tmp_path):
 def test_weighted_sampler_tiled_lengths_match(tmp_path):
     img_dir, mask_dir = _make_dataset_dir(tmp_path)
     ds = MultiDirsDataset([img_dir], [mask_dir], mask_suffix='_mask',
-                          tile_size=128, tile_stride=96)
+                          tile_size=128, tile_stride=96, tile_mode='grid')
     sampler = create_weighted_sampler(ds)
     assert len(sampler.weights) == len(ds)
 
@@ -169,7 +170,7 @@ def test_create_train_val_datasets_tiled(tmp_path):
     img_dir, mask_dir = _make_dataset_dir(tmp_path)
     train_ds, val_ds = create_train_val_datasets_from_multiple_dirs(
         [img_dir], [mask_dir], mask_suffix='_mask',
-        train_ratio=0.5, tile_size=128, tile_stride=96,
+        train_ratio=0.5, tile_size=128, tile_stride=96, tile_mode='grid',
     )
     assert len(train_ds) + len(val_ds) == 12
     image, mask = train_ds[0]
@@ -188,7 +189,8 @@ def test_lazy_net_predict_tiled_shapes():
     assert binary.shape == (200, 150)
     assert set(np.unique(binary).tolist()) <= {0, 1}
 
-    got = tiled_predict_probs(model, img, tile_size=64, stride=48, device=net.device)
+    got = tiled_predict_probs(model, img, tile_size=64, stride=48, device=net.device,
+                              mean=net._tiled_mean, std=net._tiled_std)
     assert np.allclose(prob, got, atol=1e-6)
 
 
@@ -244,3 +246,81 @@ def test_stride_fraction():
     probs_frac = tiled_predict_probs(model, img, 256, 0.75, batch_size=8)
     probs_px = tiled_predict_probs(model, img, 256, 192, batch_size=8)
     assert np.allclose(probs_frac, probs_px)
+
+
+def test_random_crop_mode(tmp_path):
+    """Режим 'random': len = страницы * crops_per_page, нативный масштаб, set_epoch меняет кропы."""
+    img_dir, mask_dir = _make_dataset_dir(tmp_path)
+    ds = MultiDirsDataset(img_dirs=[img_dir], mask_dirs=[mask_dir], mask_suffix="_mask",
+                          tile_size=256, tile_mode="random", crops_per_page=3, crop_seed=7)
+    assert ds.tile_mode == "random"
+    assert len(ds) == 6
+    crops0 = list(ds.crops)
+    ds.set_epoch(1)
+    assert ds.crops != crops0  # кропы перегенерированы под новую эпоху
+    image, mask = ds[0]
+    assert image.shape == (3, 256, 256)
+    assert mask.shape == (1, 256, 256)
+    assert any(ds.crop_positive)  # поз-aware сэмплинг даёт positive-кропы
+
+    sampler = create_weighted_sampler(ds, positive_weight=5.0)
+    assert isinstance(sampler, CropWeightedSampler)
+    assert len(sampler) == len(ds)
+    assert len(list(iter(sampler))) == len(ds)
+
+    # По умолчанию tile_mode='random'
+    ds_def = MultiDirsDataset(img_dirs=[img_dir], mask_dirs=[mask_dir], mask_suffix="_mask", tile_size=256)
+    assert ds_def.tile_mode == "random"
+    assert len(ds_def) == 2
+
+
+def test_random_crop_mode_grid_optional(tmp_path):
+    """tile_mode='grid' сохраняет прежнее поведение сетки тайлов."""
+    img_dir, mask_dir = _make_dataset_dir(tmp_path)
+    ds = MultiDirsDataset(img_dirs=[img_dir], mask_dirs=[mask_dir], mask_suffix="_mask",
+                          tile_size=256, tile_mode="grid")
+    assert ds.tile_mode == "grid"
+    assert len(ds) == 4  # 2 тайла на страницу 300x200 при шаге 192
+    image, mask = ds[0]
+    assert image.shape == (3, 256, 256)
+    assert mask.shape == (1, 256, 256)
+    sampler = create_weighted_sampler(ds, positive_weight=5.0)
+    assert not isinstance(sampler, CropWeightedSampler)
+    assert len(list(iter(sampler))) == len(ds)
+
+
+def test_tiled_predict_probs_normalization():
+    """mean/std в tiled_predict_probs эквивалентны ручной нормализации тайлов."""
+    torch.manual_seed(0)
+    model = TinyConv3ch()
+    img = np.random.default_rng(5).integers(0, 255, (300, 200, 3), dtype=np.uint8)
+    mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
+
+    p_norm = tiled_predict_probs(model, img, 256, 0.75, batch_size=8, mean=mean, std=std)
+
+    tiles, coords = split_into_tiles(img, 256, 0.75)
+    mean_t = torch.tensor(mean).view(3, 1, 1)
+    std_t = torch.tensor(std).view(3, 1, 1)
+    probs = []
+    with torch.no_grad():
+        for t in tiles:
+            x = torch.from_numpy(t.astype(np.float32) / 255.0).permute(2, 0, 1)
+            x = (x - mean_t) / std_t
+            probs.append(torch.sigmoid(model(x[None])).squeeze().numpy())
+    p_manual = stitch_tiles(probs, coords, img.shape[:2], 256)
+    assert np.allclose(p_norm, p_manual)
+
+    with pytest.raises(ValueError):
+        tiled_predict_probs(model, img, 256, 0.75, mean=mean)
+
+
+def test_norm_from_augmentation():
+    """_norm_from_augmentation достаёт mean/std из val-пайплайна manga-аугментаций."""
+    from fast_ml_tools.lazy.lazy import _norm_from_augmentation
+    from fast_ml_tools.ml.augmentations import get_manga_panel_bubble_augmentation
+
+    aug = get_manga_panel_bubble_augmentation(phase='valid', size=(640, 640))
+    mean, std = _norm_from_augmentation(aug)
+    assert mean == [0.485]
+    assert std == [0.229]
+    assert _norm_from_augmentation(None) == (None, None)

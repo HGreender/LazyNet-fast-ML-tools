@@ -225,6 +225,11 @@ class Trainer:
 
             self.current_epoch = epoch
 
+            # Перегенерация случайных кропов на эпоху (random-crop тайлинг)
+            set_epoch = getattr(getattr(self.train_loader, 'dataset', None), 'set_epoch', None)
+            if set_epoch is not None:
+                set_epoch(epoch)
+
             # Обучение и валидация
             train_loss = self.train_epoch()
             val_loss, val_metrics = self.validate()

@@ -19,6 +19,7 @@ class LazyNetOptuna:
             image_size: tuple = (512, 512),
             tile_size: int = None,
             tile_stride: int | float | None = None,
+            tile_mode: str = "random",
 
             # --- Общие настройки ---
             classes: list = ['target_class'],
@@ -61,6 +62,7 @@ class LazyNetOptuna:
         self.image_size = image_size
         self.tile_size = tile_size
         self.tile_stride = tile_stride
+        self.tile_mode = tile_mode
         self.classes = classes
         self.device_id = device_id
         self.num_workers = num_workers
@@ -131,6 +133,7 @@ class LazyNetOptuna:
                 image_size=self.image_size,
                 tile_size=self.tile_size,
                 tile_stride=self.tile_stride,
+                tile_mode=self.tile_mode,
                 mask_suffix=self.mask_suffix,
                 train_ratio=self.train_ratio,
                 train_val_seed=self.train_val_seed,
