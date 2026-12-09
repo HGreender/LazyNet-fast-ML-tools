@@ -16,7 +16,9 @@ from fast_ml_tools.visualization import (plot_epochs_data,
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.ml.utils import (preprocess_image_array_for_model,
                                     postprocess_prediction,
-                                    get_device)
+                                    get_device,
+                                    resolve_stride,
+                                    tiled_predict_probs)
 from fast_ml_tools.ml.models import (efficientnetb4_unet,
                                      efficientnetb4_unet_1_channel,
                                      efficientnetb4_unetpp,
@@ -65,6 +67,8 @@ class LazyNet:
             loss_class: type[nn.Module] | None = None,
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
             image_size: tuple = (512, 512),
+            tile_size: int = None,
+            tile_stride: int | float | None = None,
             train_img_dirs: list[str] = None,
             train_mask_dirs: list[str] = None,
             val_img_dirs: list[str] = None,
@@ -116,6 +120,9 @@ class LazyNet:
 
         # Аугментации нужны всегда
         self.image_size = image_size
+        # Тайлинг: обучение и инференс по перекрывающимся тайлам в нативном масштабе
+        self.tile_size = tile_size
+        self.tile_stride = resolve_stride(tile_size, tile_stride) if tile_size is not None else None
         aug_fn = augmentation_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
@@ -140,7 +147,9 @@ class LazyNet:
                     val_augmentation=self.val_augmentation,
                     mask_suffix=self.mask_suffix,
                     stratify_by_mask=self.stratify_by_mask,
-                    min_pixels_threshold=self.min_pixels_threshold
+                    min_pixels_threshold=self.min_pixels_threshold,
+                    tile_size=self.tile_size,
+                    tile_stride=self.tile_stride
                 )
             else:
                 if len(val_img_dirs) != len(val_mask_dirs):
@@ -150,13 +159,17 @@ class LazyNet:
                     img_dirs=train_img_dirs,
                     mask_dirs=train_mask_dirs,
                     augmentation=self.train_augmentation,
-                    mask_suffix=self.mask_suffix
+                    mask_suffix=self.mask_suffix,
+                    tile_size=self.tile_size,
+                    tile_stride=self.tile_stride
                 )
                 self.val_dataset = MultiDirsDataset(
                     img_dirs=val_img_dirs,
                     mask_dirs=val_mask_dirs,
                     augmentation=self.val_augmentation,
-                    mask_suffix=self.mask_suffix
+                    mask_suffix=self.mask_suffix,
+                    tile_size=self.tile_size,
+                    tile_stride=self.tile_stride
                 )
 
             if self.train_dataset:
@@ -436,7 +449,8 @@ class LazyNet:
             image_rgb: np.ndarray,
             threshold: float = 0.5,
             return_probabilities: bool = False,
-            class_idx: int = 0
+            class_idx: int = 0,
+            use_tiling: bool = None
     ):
         """
         Внутренний метод для получения маски и вероятностей из numpy array.
@@ -455,10 +469,25 @@ class LazyNet:
 
         self.model.eval()
 
+        use_tiling = (self.tile_size is not None) if use_tiling is None else use_tiling
+        if use_tiling and self.tile_size:
+            # Тайлинг: инференс в нативном разрешении, без ресайза/растяжения страницы
+            original_size = (image_rgb.shape[1], image_rgb.shape[0])  # (Width, Height)
+            prob_map = tiled_predict_probs(
+                self.model,
+                image_rgb,
+                tile_size=self.tile_size,
+                stride=self.tile_stride,
+                device=self.device,
+            )
+            binary_mask = (prob_map >= threshold).astype(np.uint8)
+            if return_probabilities:
+                return binary_mask, prob_map, original_size
+            return binary_mask, None, original_size
+
         if hasattr(self.model, 'encoder') and hasattr(self.model.encoder, '_conv_stem'):
             in_channels = self.model.encoder._conv_stem.in_channels
             if in_channels == 1 and image_rgb.ndim == 3 and image_rgb.shape[-1] == 3:
-                import cv2
                 image_rgb = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
                 if image_rgb.ndim == 2:
                     image_rgb = np.expand_dims(image_rgb, axis=-1) 
@@ -506,6 +535,7 @@ class LazyNet:
             save_overlay_path: str = None,
             overlay_color: tuple[int] = (0, 255, 0),
             overlay_strength: float = 0.5,
+            use_tiling: bool = None,
             return_probabilities: bool = False
     ):
         """
@@ -534,7 +564,8 @@ class LazyNet:
         binary_mask, prob_map, _ = self._predict_mask(
             image_rgb=image_rgb,
             threshold=threshold,
-            return_probabilities=True
+            return_probabilities=True,
+            use_tiling=use_tiling
         )
 
         if save_mask_path:
@@ -575,6 +606,7 @@ class LazyNet:
             self,
             image_rgb: np.ndarray,
             threshold: float = 0.5,
+            use_tiling: bool = None,
             return_probabilities: bool = False
     ):
         """
@@ -591,7 +623,8 @@ class LazyNet:
         binary_mask, prob_map, _ = self._predict_mask(
             image_rgb=image_rgb,
             threshold=threshold,
-            return_probabilities=True
+            return_probabilities=True,
+            use_tiling=use_tiling
         )
 
         if return_probabilities:
@@ -614,6 +647,7 @@ class LazyNet:
             overlay_suffix: str = '_overlay',
             overlay_color: tuple[int] = (0, 255, 0),
             overlay_strength: float = 0.5,
+            use_tiling: bool = None,
     ):
         if self.model is None:
             raise RuntimeError("Модель не инициализирована.")
@@ -651,8 +685,84 @@ class LazyNet:
         executor = ThreadPoolExecutor(max_workers=save_workers)
         futures = []
 
+        use_tiling = (self.tile_size is not None) if use_tiling is None else use_tiling
+
+        def _save_task(pmap, ow, oh, n, e, img_rgb):
+            # Ресайз маски
+            resized = cv2.resize(pmap, (ow, oh), interpolation=cv2.INTER_LINEAR)
+            binary = (resized >= threshold).astype(np.uint8)
+
+            # 1. Сохранение отдельной маски (как было)
+            if save_masks and masks_dir:
+                cv2.imwrite(os.path.join(masks_dir, f"{n}{mask_suffix}.png"), binary * 255)
+
+            # 2. Оверлей (маска, наложенная на изображение) — нужен
+            #    и для отдельной папки overlays, и для конката
+            overlay_img = None
+            if (save_overlay and overlays_dir) or (save_concat and concat_dir):
+                try:
+                    overlay_img = create_overlay_cv2(
+                        img_rgb,
+                        binary,
+                        color=overlay_color,
+                        alpha=overlay_strength
+                    )
+                    h, w = img_rgb.shape[:2]
+                    if overlay_img.shape[:2] != (h, w):
+                        overlay_img = cv2.resize(overlay_img, (w, h))
+                except Exception as ex:
+                    print(f"Ошибка создания оверлея {n}: {ex}")
+
+            # 3. Сохранение оверлея отдельным файлом
+            if save_overlay and overlays_dir and overlay_img is not None:
+                try:
+                    save_path = os.path.join(overlays_dir, f"{n}{overlay_suffix}{e}")
+                    cv2.imwrite(save_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
+                except Exception as ex:
+                    print(f"Ошибка сохранения оверлея {n}: {ex}")
+
+            # 4. Сохранение тройного конката (Оригинал + Маска + Оверлей)
+            if save_concat and concat_dir and overlay_img is not None:
+                try:
+                    # Создаем визуализацию маски (3 канала, чтобы можно было склеить с RGB)
+                    # binary имеет форму (H, W), превращаем в (H, W, 3)
+                    mask_viz = np.stack([binary * 255] * 3, axis=-1)
+
+                    # Убеждаемся, что все части одного размера
+                    h, w = img_rgb.shape[:2]
+                    if mask_viz.shape[:2] != (h, w):
+                        mask_viz = cv2.resize(mask_viz, (w, h))
+
+                    # Горизонтальная склейка: [Оригинал | Маска | Оверлей]
+                    concat_result = np.hstack([img_rgb, mask_viz, overlay_img])
+
+                    # Сохраняем (конвертируем RGB -> BGR для OpenCV)
+                    save_path = os.path.join(concat_dir, f"{n}{viz_suffix}{e}")
+                    cv2.imwrite(save_path, cv2.cvtColor(concat_result, cv2.COLOR_RGB2BGR))
+
+                except Exception as ex:
+                    print(f"Ошибка сохранения конката {n}: {ex}")
+
         with torch.no_grad():
             for batch in tqdm(inf_loader, desc="Processing"):
+                if use_tiling:
+                    # Тайловая ветка: карта вероятностей в нативном разрешении
+                    for item in batch:
+                        if not item['valid']:
+                            continue
+                        prob_map_np = tiled_predict_probs(
+                            self.model,
+                            item['image_rgb'],
+                            tile_size=self.tile_size,
+                            stride=self.tile_stride,
+                            device=self.device,
+                        )
+                        orig_w, orig_h = item['original_size']
+                        name, ext = os.path.splitext(item['filename'])
+                        future = executor.submit(_save_task, prob_map_np, orig_w, orig_h, name, ext, item['image_rgb'])
+                        futures.append(future)
+                    continue
+
                 processed_tensors = []
                 batch_metadata = []
 
@@ -679,62 +789,6 @@ class LazyNet:
                     prob_map_np = probs_cpu[i]
                     orig_w, orig_h = item['original_size']
                     name, ext = os.path.splitext(item['filename'])
-
-                    def _save_task(pmap, ow, oh, n, e, img_rgb):
-                        # Ресайз маски
-                        resized = cv2.resize(pmap, (ow, oh), interpolation=cv2.INTER_LINEAR)
-                        binary = (resized >= threshold).astype(np.uint8)
-
-                        # 1. Сохранение отдельной маски (как было)
-                        if save_masks and masks_dir:
-                            cv2.imwrite(os.path.join(masks_dir, f"{n}{mask_suffix}.png"), binary * 255)
-
-                        # 2. Оверлей (маска, наложенная на изображение) — нужен
-                        #    и для отдельной папки overlays, и для конката
-                        overlay_img = None
-                        if (save_overlay and overlays_dir) or (save_concat and concat_dir):
-                            try:
-                                overlay_img = create_overlay_cv2(
-                                    img_rgb,
-                                    binary,
-                                    color=overlay_color,
-                                    alpha=overlay_strength
-                                )
-                                h, w = img_rgb.shape[:2]
-                                if overlay_img.shape[:2] != (h, w):
-                                    overlay_img = cv2.resize(overlay_img, (w, h))
-                            except Exception as ex:
-                                print(f"Ошибка создания оверлея {n}: {ex}")
-
-                        # 3. Сохранение оверлея отдельным файлом
-                        if save_overlay and overlays_dir and overlay_img is not None:
-                            try:
-                                save_path = os.path.join(overlays_dir, f"{n}{overlay_suffix}{e}")
-                                cv2.imwrite(save_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
-                            except Exception as ex:
-                                print(f"Ошибка сохранения оверлея {n}: {ex}")
-
-                        # 4. Сохранение тройного конката (Оригинал + Маска + Оверлей)
-                        if save_concat and concat_dir and overlay_img is not None:
-                            try:
-                                # Создаем визуализацию маски (3 канала, чтобы можно было склеить с RGB)
-                                # binary имеет форму (H, W), превращаем в (H, W, 3)
-                                mask_viz = np.stack([binary * 255] * 3, axis=-1)
-
-                                # Убеждаемся, что все части одного размера
-                                h, w = img_rgb.shape[:2]
-                                if mask_viz.shape[:2] != (h, w):
-                                    mask_viz = cv2.resize(mask_viz, (w, h))
-
-                                # Горизонтальная склейка: [Оригинал | Маска | Оверлей]
-                                concat_result = np.hstack([img_rgb, mask_viz, overlay_img])
-
-                                # Сохраняем (конвертируем RGB -> BGR для OpenCV)
-                                save_path = os.path.join(concat_dir, f"{n}{viz_suffix}{e}")
-                                cv2.imwrite(save_path, cv2.cvtColor(concat_result, cv2.COLOR_RGB2BGR))
-
-                            except Exception as ex:
-                                print(f"Ошибка сохранения конката {n}: {ex}")
 
                     future = executor.submit(_save_task, prob_map_np, orig_w, orig_h, name, ext, item['image_rgb'])
                     futures.append(future)

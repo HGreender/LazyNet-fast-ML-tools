@@ -17,6 +17,8 @@ class LazyNetOptuna:
             mask_suffix: str | list[str] = "_mask",
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
             image_size: tuple = (512, 512),
+            tile_size: int = None,
+            tile_stride: int | float | None = None,
 
             # --- Общие настройки ---
             classes: list = ['target_class'],
@@ -57,6 +59,8 @@ class LazyNetOptuna:
         self.mask_suffix = mask_suffix
         self.augmentation_fn = augmentation_fn
         self.image_size = image_size
+        self.tile_size = tile_size
+        self.tile_stride = tile_stride
         self.classes = classes
         self.device_id = device_id
         self.num_workers = num_workers
@@ -125,6 +129,8 @@ class LazyNetOptuna:
                 train_mask_dirs=self.train_mask_dirs,
                 augmentation_fn=self.augmentation_fn,
                 image_size=self.image_size,
+                tile_size=self.tile_size,
+                tile_stride=self.tile_stride,
                 mask_suffix=self.mask_suffix,
                 train_ratio=self.train_ratio,
                 train_val_seed=self.train_val_seed,

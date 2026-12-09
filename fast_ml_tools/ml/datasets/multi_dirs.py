@@ -6,6 +6,66 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset, WeightedRandomSampler
 
+from fast_ml_tools.ml.utils.tiling import (compute_tile_starts,
+                                           crop_tile_padded,
+                                           resolve_stride)
+
+
+def _image_size(path: str) -> tuple[int, int]:
+    """Возвращает размер изображения (H, W), читая его с диска."""
+    img = cv2.imread(path)
+    if img is None:
+        raise FileNotFoundError(f"Could not read image: {path}")
+    return img.shape[:2]
+
+
+def _build_tile_samples(samples, tile_size, tile_stride):
+    """
+    Раскрывает пары (img_path, mask_path) в список (img_path, mask_path, y0, x0)
+    с перекрывающимися тайлами, режущимися в нативном масштабе.
+
+    Returns:
+        (tile_samples, tile_counts): tile_counts - число тайлов на каждую пару.
+    """
+    if not tile_size:
+        return [(img_path, mask_path, 0, 0) for img_path, mask_path in samples], [1] * len(samples)
+
+    tile_stride = resolve_stride(tile_size, tile_stride)
+    tile_samples = []
+    tile_counts = []
+    for img_path, mask_path in samples:
+        h, w = _image_size(img_path)
+        starts = compute_tile_starts((h, w), tile_size, tile_stride)
+        tile_samples.extend((img_path, mask_path, y0, x0) for (y0, x0) in starts)
+        tile_counts.append(len(starts))
+    return tile_samples, tile_counts
+
+
+def _prepare_sample(image, mask, augmentation):
+    """Аугментация (если задана) и приведение к тензорам: image (C,H,W) float [0,1], mask (1,H,W)."""
+    if augmentation:
+        augmented = augmentation(image=image, mask=mask)
+        image = augmented['image']
+        mask = augmented['mask']
+
+    if isinstance(image, np.ndarray):
+        # HWC -> CHW и нормализация к [0, 1]
+        image = image.astype(np.float32) / 255.0
+        image = torch.from_numpy(image).permute(2, 0, 1)
+    elif isinstance(image, torch.Tensor):
+        # Если аугментация вернула tensor, убедимся что он float
+        if image.dtype == torch.uint8:
+            image = image.float() / 255.0
+
+    if isinstance(mask, np.ndarray):
+        mask = torch.from_numpy(mask)
+
+    # Убедимся, что у маски есть размерность канала (1, H, W)
+    if mask.dim() == 2:
+        mask = mask.unsqueeze(0)
+
+    return image, mask
+
 
 class InferenceDataset(Dataset):
     """
@@ -65,7 +125,9 @@ class MultiDirsDataset(Dataset):
             img_dirs: list[str],
             mask_dirs: list[str],
             augmentation=None,
-            mask_suffix: str | list[str] = ""
+            mask_suffix: str | list[str] = "",
+            tile_size: int = None,
+            tile_stride: int | float | None = None
     ):
         """
         Args:
@@ -74,6 +136,9 @@ class MultiDirsDataset(Dataset):
             augmentation: Функция аугментации (опционально)
             mask_suffix: Постфикс для имени файла маски (str или list[str]).
                          Например, "_mask" или ["_mask", "_seg", ""]
+            tile_size: Сторона тайла для обучения по тайлам (опционально).
+            tile_stride: Шаг между тайлами: пиксели или доля в (0, 1] от
+                         tile_size; по умолчанию tile_size * 3 // 4.
         """
         if len(img_dirs) != len(mask_dirs):
             raise ValueError(f"Количество папок с изображениями ({len(img_dirs)}) "
@@ -110,11 +175,15 @@ class MultiDirsDataset(Dataset):
         if len(self.samples) == 0:
             raise ValueError("Не найдено ни одной валидной пары изображение-маска!")
 
+        self.tile_size = tile_size
+        self.tile_stride = tile_stride
+        self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
+
     def __len__(self):
-        return len(self.samples)
+        return len(self.tile_samples)
 
     def __getitem__(self, idx):
-        img_path, mask_path = self.samples[idx]
+        img_path, mask_path, y0, x0 = self.tile_samples[idx]
 
         # Чтение изображения
         image = cv2.imread(img_path)
@@ -127,33 +196,15 @@ class MultiDirsDataset(Dataset):
         if mask is None:
             raise FileNotFoundError(f"Could not read mask: {mask_path}")
 
+        # Вырезка тайла в нативном масштабе (с дополнением, если окно выходит за край)
+        if self.tile_size:
+            image = crop_tile_padded(image, y0, x0, self.tile_size, 0)
+            mask = crop_tile_padded(mask, y0, x0, self.tile_size, 0)
+
         # Нормализация маски к 0/1 (float32)
         mask = (mask > 127).astype(np.float32)
 
-        # Аугментация
-        if self.augmentation:
-            augmented = self.augmentation(image=image, mask=mask)
-            image = augmented['image']
-            mask = augmented['mask']
-
-        # Преобразование в Tensor
-        if isinstance(image, np.ndarray):
-            # HWC -> CHW и нормализация к [0, 1]
-            image = image.astype(np.float32) / 255.0
-            image = torch.from_numpy(image).permute(2, 0, 1)
-        elif isinstance(image, torch.Tensor):
-            # Если аугментация вернула tensor, убедимся что он float
-            if image.dtype == torch.uint8:
-                image = image.float() / 255.0
-
-        if isinstance(mask, np.ndarray):
-            mask = torch.from_numpy(mask)
-
-        # Убедимся, что у маски есть размерность канала (1, H, W)
-        if mask.dim() == 2:
-            mask = mask.unsqueeze(0)
-
-        return image, mask
+        return _prepare_sample(image, mask, self.augmentation)
 
 
 class MultiDirsDatasetFromSamples(Dataset):
@@ -162,20 +213,27 @@ class MultiDirsDatasetFromSamples(Dataset):
     Используется внутри create_train_val_datasets_from_multiple_dirs.
     """
 
-    def __init__(self, samples: list[tuple[str, str]], augmentation=None):
+    def __init__(self, samples: list[tuple[str, str]], augmentation=None,
+                 tile_size: int = None, tile_stride: int | float | None = None):
         """
         Args:
             samples: Список кортежей (img_path, mask_path)
             augmentation: Функция аугментации (опционально)
+            tile_size: Сторона тайла для обучения по тайлам (опционально).
+            tile_stride: Шаг между тайлами: пиксели или доля в (0, 1] от
+                         tile_size; по умолчанию tile_size * 3 // 4.
         """
         self.samples = samples
         self.augmentation = augmentation
+        self.tile_size = tile_size
+        self.tile_stride = tile_stride
+        self.tile_samples, self.tile_counts = _build_tile_samples(self.samples, tile_size, tile_stride)
 
     def __len__(self):
-        return len(self.samples)
+        return len(self.tile_samples)
 
     def __getitem__(self, idx):
-        img_path, mask_path = self.samples[idx]
+        img_path, mask_path, y0, x0 = self.tile_samples[idx]
 
         # Чтение изображения
         image = cv2.imread(img_path)
@@ -188,33 +246,15 @@ class MultiDirsDatasetFromSamples(Dataset):
         if mask is None:
             raise FileNotFoundError(f"Could not read mask: {mask_path}")
 
+        # Вырезка тайла в нативном масштабе (с дополнением, если окно выходит за край)
+        if self.tile_size:
+            image = crop_tile_padded(image, y0, x0, self.tile_size, 0)
+            mask = crop_tile_padded(mask, y0, x0, self.tile_size, 0)
+
         # Нормализация маски к 0/1 (float32)
         mask = (mask > 127).astype(np.float32)
 
-        # Аугментация
-        if self.augmentation:
-            augmented = self.augmentation(image=image, mask=mask)
-            image = augmented['image']
-            mask = augmented['mask']
-
-        # Преобразование в Tensor
-        if isinstance(image, np.ndarray):
-            # HWC -> CHW и нормализация к [0, 1]
-            image = image.astype(np.float32) / 255.0
-            image = torch.from_numpy(image).permute(2, 0, 1)
-        elif isinstance(image, torch.Tensor):
-            # Если аугментация вернула tensor, убедимся что он float
-            if image.dtype == torch.uint8:
-                image = image.float() / 255.0
-
-        if isinstance(mask, np.ndarray):
-            mask = torch.from_numpy(mask)
-
-        # Убедимся, что у маски есть размерность канала (1, H, W)
-        if mask.dim() == 2:
-            mask = mask.unsqueeze(0)
-
-        return image, mask
+        return _prepare_sample(image, mask, self.augmentation)
 
 
 def create_weighted_sampler(dataset: MultiDirsDatasetFromSamples,
@@ -235,15 +275,19 @@ def create_weighted_sampler(dataset: MultiDirsDatasetFromSamples,
     positive_count = 0
     negative_count = 0
 
-    for img_path, mask_path in dataset.samples:
+    tile_counts = getattr(dataset, 'tile_counts', None)
+    for pair_idx, (img_path, mask_path) in enumerate(dataset.samples):
         mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
         if mask is not None:
             num_pixels = np.sum(mask > 127)
+            # Для тайловых датасетов вес пары повторяется по числу её тайлов,
+            # чтобы длина weights совпадала с len(dataset)
+            count = tile_counts[pair_idx] if tile_counts is not None else 1
             if num_pixels >= min_pixels_threshold:
-                weights.append(positive_weight)
+                weights.extend([positive_weight] * count)
                 positive_count += 1
             else:
-                weights.append(1.0)
+                weights.extend([1.0] * count)
                 negative_count += 1
 
     print(f"WeightedSampler: positive={positive_count}, negative={negative_count}, "
@@ -262,7 +306,9 @@ def create_train_val_datasets_from_multiple_dirs(
         val_augmentation=None,
         mask_suffix: str | list[str] = "",
         stratify_by_mask: bool = False,
-        min_pixels_threshold: int = 10
+        min_pixels_threshold: int = 10,
+        tile_size: int = None,
+        tile_stride: int | float | None = None
 ) -> tuple[MultiDirsDatasetFromSamples, MultiDirsDatasetFromSamples]:
     """
     Создаёт тренировочный и валидационный датасеты из нескольких папок с изображениями и масками.
@@ -383,12 +429,16 @@ def create_train_val_datasets_from_multiple_dirs(
 
     train_dataset = MultiDirsDatasetFromSamples(
         samples=train_samples,
-        augmentation=train_augmentation
+        augmentation=train_augmentation,
+        tile_size=tile_size,
+        tile_stride=tile_stride
     )
 
     val_dataset = MultiDirsDatasetFromSamples(
         samples=val_samples,
-        augmentation=val_augmentation
+        augmentation=val_augmentation,
+        tile_size=tile_size,
+        tile_stride=tile_stride
     )
 
     return train_dataset, val_dataset
