@@ -105,6 +105,60 @@ def test_stitch_tiles_averages_overlap():
     assert stitched.shape == (3, 3)
 
 
+def test_stitch_tiles_max_mode():
+    tile_size = 2
+    coords = compute_tile_starts((3, 3), tile_size, 1)  # [(0,0), (0,1), (1,0), (1,1)]
+    probs = [np.full((tile_size, tile_size), float(v)) for v in range(len(coords))]
+    stitched = stitch_tiles(probs, coords, (3, 3), tile_size, mode="max")
+
+    # независимое накопление: максимум в зонах перекрытия
+    acc = np.zeros((3, 3))
+    for p, (y0, x0) in zip(probs, coords):
+        acc[y0:y0 + tile_size, x0:x0 + tile_size] = np.maximum(
+            acc[y0:y0 + tile_size, x0:x0 + tile_size], p)
+    assert np.allclose(stitched, acc)
+    assert stitched.dtype == np.float32
+
+
+def test_stitch_tiles_rejects_bad_mode():
+    with pytest.raises(ValueError):
+        stitch_tiles([], [], (4, 4), 2, mode="median")
+
+
+def test_split_into_tiles_pad_value():
+    small = np.zeros((100, 100, 3), dtype=np.uint8)
+    tiles, coords = split_into_tiles(small, 512, 384, pad_value=255)
+    assert coords == [(0, 0)]
+    assert tiles[0].shape == (512, 512, 3)
+    assert tiles[0][100:, :].min() == 255   # дополненная часть белая
+    assert tiles[0][:100, :100].max() == 0  # исходное содержимое чёрное
+
+
+def test_tiled_predict_probs_stitch_mode_and_pad_value():
+    torch.manual_seed(0)
+    model = TinyConv3ch().eval()
+    # Высота 24 < tile_size 32 -> краевой тайл гарантированно дополняется
+    img = np.random.default_rng(3).integers(0, 255, (24, 96, 3), dtype=np.uint8)
+    kwargs = dict(tile_size=32, stride=16, device=torch.device('cpu'))
+    mean_mode = tiled_predict_probs(model, img, **kwargs)
+    max_mode = tiled_predict_probs(model, img, stitch_mode="max", **kwargs)
+    assert mean_mode.shape == max_mode.shape == (24, 96)
+    # попиксельно max >= mean
+    assert np.all(max_mode >= mean_mode - 1e-6)
+
+    # pad_value влияет на результат (краевой тайл дополняется иначе)
+    pad255 = tiled_predict_probs(model, img, pad_value=255, **kwargs)
+    assert not np.allclose(mean_mode, pad255)
+
+    with pytest.raises(ValueError):
+        tiled_predict_probs(model, img, stitch_mode="median", **kwargs)
+
+
+def test_lazynet_tile_stitch_mode_validation():
+    with pytest.raises(ValueError):
+        LazyNet(tile_stitch_mode="median")
+
+
 def test_tiled_predict_probs_matches_manual_3ch():
     torch.manual_seed(0)
     model = TinyConv3ch().eval()

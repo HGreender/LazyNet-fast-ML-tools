@@ -83,6 +83,8 @@ class LazyNet:
             tile_mode: str = "random",
             crops_per_page: int = 1,
             positive_crop_prob: float = 0.5,
+            tile_pad_value: int = 0,
+            tile_stitch_mode: str = "mean",
             train_img_dirs: list[str] = None,
             train_mask_dirs: list[str] = None,
             val_img_dirs: list[str] = None,
@@ -140,6 +142,13 @@ class LazyNet:
         self.tile_mode = tile_mode
         self.crops_per_page = crops_per_page
         self.positive_crop_prob = positive_crop_prob
+        # Тайловой инференс: чем дополняются края тайлов (0 — чёрный,
+        # 255 — белый, например, для фона манги) и как объединяются
+        # вероятности в зонах перекрытия ("mean" — усреднение, "max" — максимум)
+        if tile_stitch_mode not in ("mean", "max"):
+            raise ValueError(f"tile_stitch_mode должен быть 'mean' или 'max', получен {tile_stitch_mode}")
+        self.tile_pad_value = tile_pad_value
+        self.tile_stitch_mode = tile_stitch_mode
         aug_fn = augmentation_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
@@ -509,6 +518,8 @@ class LazyNet:
                 device=self.device,
                 mean=self._tiled_mean,
                 std=self._tiled_std,
+                pad_value=self.tile_pad_value,
+                stitch_mode=self.tile_stitch_mode,
             )
             binary_mask = (prob_map >= threshold).astype(np.uint8)
             if return_probabilities:
@@ -788,6 +799,8 @@ class LazyNet:
                             device=self.device,
                             mean=self._tiled_mean,
                             std=self._tiled_std,
+                            pad_value=self.tile_pad_value,
+                            stitch_mode=self.tile_stitch_mode,
                         )
                         orig_w, orig_h = item['original_size']
                         name, ext = os.path.splitext(item['filename'])

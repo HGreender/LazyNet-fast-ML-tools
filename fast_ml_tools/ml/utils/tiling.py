@@ -73,9 +73,14 @@ def crop_tile_padded(array: np.ndarray, y0: int, x0: int, tile_size: int, pad_va
 
 def split_into_tiles(image: np.ndarray,
                      tile_size: int,
-                     stride: int | float | None = None) -> tuple[list[np.ndarray], list[tuple[int, int]]]:
+                     stride: int | float | None = None,
+                     pad_value: int = 0) -> tuple[list[np.ndarray], list[tuple[int, int]]]:
     """
     Режет изображение (H, W, C) или (H, W) на тайлы tile_size x tile_size в нативном масштабе.
+
+    Args:
+        pad_value: значение заполнения тайлов у краёв изображения
+            (0 — чёрный, 255 — белый, например, для фона манги).
 
     Returns:
         (tiles, coords): список тайлов и их координаты (y0, x0).
@@ -83,33 +88,45 @@ def split_into_tiles(image: np.ndarray,
     if image.ndim not in (2, 3):
         raise ValueError(f"image должен быть (H, W) или (H, W, C), получен shape {image.shape}")
     coords = compute_tile_starts(image.shape[:2], tile_size, stride)
-    tiles = [crop_tile_padded(image, y0, x0, tile_size) for (y0, x0) in coords]
+    tiles = [crop_tile_padded(image, y0, x0, tile_size, pad_value) for (y0, x0) in coords]
     return tiles, coords
 
 
-def stitch_tiles(tile_probs, coords, output_shape: tuple[int, int], tile_size: int) -> np.ndarray:
+def stitch_tiles(tile_probs, coords, output_shape: tuple[int, int], tile_size: int,
+                 mode: str = "mean") -> np.ndarray:
     """
     Склеивает карты вероятностей тайлов в одну карту output_shape (H, W).
-    В зонах перекрытия значения усредняются.
+    В зонах перекрытия значения объединяются согласно mode:
+        - "mean": усреднение (дефолт);
+        - "max":  максимум (убирает обрезки на швах тайлов за счёт
+          более агрессивного объединения, ценой возможных ложных срабатываний).
 
     Args:
         tile_probs: итерируемый набор карт (tile_size, tile_size).
         coords: координаты тайлов (y0, x0).
         output_shape: (H, W) результата (оригинальный размер изображения).
         tile_size: сторона тайла.
+        mode: способ объединения в зонах перекрытия: "mean" или "max".
 
     Returns:
         float32 карта (H, W).
     """
+    if mode not in ("mean", "max"):
+        raise ValueError(f"mode должен быть 'mean' или 'max', получен {mode}")
     h, w = output_shape
     acc = np.zeros((h, w), dtype=np.float64)
     cnt = np.zeros((h, w), dtype=np.float64)
     for prob, (y0, x0) in zip(tile_probs, coords):
         y1, x1 = min(y0 + tile_size, h), min(x0 + tile_size, w)
         sub = prob[:y1 - y0, :x1 - x0]
-        acc[y0:y1, x0:x1] += sub
-        cnt[y0:y1, x0:x1] += 1.0
-    return (acc / np.maximum(cnt, 1.0)).astype(np.float32)
+        if mode == "mean":
+            acc[y0:y1, x0:x1] += sub
+            cnt[y0:y1, x0:x1] += 1.0
+        else:  # max
+            np.maximum(acc[y0:y1, x0:x1], sub, out=acc[y0:y1, x0:x1])
+    if mode == "mean":
+        return (acc / np.maximum(cnt, 1.0)).astype(np.float32)
+    return acc.astype(np.float32)
 
 
 def _model_in_channels(model) -> int | None:
@@ -130,14 +147,16 @@ def tiled_predict_probs(
         batch_size: int = 8,
         class_idx: int = 0,
         mean: list | None = None,
-        std: list | None = None
+        std: list | None = None,
+        pad_value: int = 0,
+        stitch_mode: str = "mean"
 ) -> np.ndarray:
     """
     Карта вероятностей в нативном разрешении изображения по перекрывающимся тайлам.
 
     Изображение не ресайзится и не растягивается: тайлы режутся в нативном
-    масштабе, прогоняются через модель батчами и склеиваются усреднением
-    в зонах перекрытия.
+    масштабе, прогоняются через модель батчами и склеиваются в зонах
+    перекрытия согласно stitch_mode.
 
     Args:
         model: torch-модель в режиме eval, выход (B, C, H, W).
@@ -150,10 +169,16 @@ def tiled_predict_probs(
         class_idx: индекс класса для многоканального выхода.
         mean/std: нормализация по каналам (как A.Normalize в аугментации обучения);
             None -> без нормализации (вход [0, 1]).
+        pad_value: значение заполнения тайлов у краёв изображения
+            (0 — чёрный, 255 — белый, например, для фона манги).
+        stitch_mode: способ объединения в зонах перекрытия: "mean" (усреднение)
+            или "max" (максимум — убирает обрезки на швах тайлов).
 
     Returns:
         Карта вероятностей (H, W) float32 в [0, 1] в нативном масштабе.
     """
+    if stitch_mode not in ("mean", "max"):
+        raise ValueError(f"stitch_mode должен быть 'mean' или 'max', получен {stitch_mode}")
     if image is None or image.ndim not in (2, 3):
         raise ValueError(f"image должен быть (H, W) или (H, W, C), получен {image.shape}")
 
@@ -168,7 +193,7 @@ def tiled_predict_probs(
     elif in_channels == 3 and image.ndim == 2:
         image = np.stack([image] * 3, axis=-1)
 
-    tiles, coords = split_into_tiles(image, tile_size, stride)
+    tiles, coords = split_into_tiles(image, tile_size, stride, pad_value=pad_value)
 
     was_training = model.training
     model.eval()
@@ -202,4 +227,4 @@ def tiled_predict_probs(
     if was_training:
         model.train()
 
-    return stitch_tiles(tile_probs, coords, image.shape[:2], tile_size)
+    return stitch_tiles(tile_probs, coords, image.shape[:2], tile_size, mode=stitch_mode)
