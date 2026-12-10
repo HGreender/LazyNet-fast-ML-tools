@@ -1,7 +1,9 @@
 import os
 import torch
 from tqdm import tqdm
+from torchmetrics.detection import MeanAveragePrecision
 from fast_ml_tools.logging import EpochsLogger
+from fast_ml_tools.ml.metrics import masks_to_coco_detection
 import optuna
 
 
@@ -123,6 +125,11 @@ class Trainer:
                         probs_flat = probs.squeeze(1)  # Вероятности после sigmoid
                         targets_flat = masks.squeeze(1).long()
                         metric.update(probs_flat, targets_flat)
+                    # Для MeanAveragePrecision (mAP) маски конвертируются в COCO-формат:
+                    # связные компоненты -> masks + scores + labels
+                    elif isinstance(metric, MeanAveragePrecision):
+                        coco_preds, coco_targets = masks_to_coco_detection(probs, masks)
+                        metric.update(coco_preds, coco_targets)
                     else:
                         metric.update(outputs, masks)
 
@@ -132,12 +139,15 @@ class Trainer:
 
         avg_metrics = {}
         for metric in self.metrics:
+            # Метрики одного класса (например, mAP@0.5 и mAP@0.5:0.95)
+            # различаются по атрибуту metric_name
+            name = getattr(metric, "metric_name", None) or metric.__class__.__name__
             try:
                 val = metric.compute()
-                avg_metrics[metric.__class__.__name__] = val.item() if val.numel() == 1 else val
+                avg_metrics[name] = val.item() if val.numel() == 1 else val
             except Exception as e:
-                print(f"Ошибка при вычислении метрики {metric.__class__.__name__}: {e}")
-                avg_metrics[metric.__class__.__name__] = 0.0
+                print(f"Ошибка при вычислении метрики {name}: {e}")
+                avg_metrics[name] = 0.0
 
         return avg_loss, avg_metrics
 

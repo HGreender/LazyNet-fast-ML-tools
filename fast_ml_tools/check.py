@@ -203,10 +203,22 @@ def _check_losses() -> str:
 # 7. Метрики сегментации
 # ---------------------------------------------------------------------------
 def _check_metrics() -> str:
-    from fast_ml_tools.ml.metrics import get_segmentation_metrics
+    import torch
+    from fast_ml_tools.ml.metrics import (get_segmentation_metrics,
+                                          masks_to_coco_detection)
     metrics = get_segmentation_metrics()
     assert len(metrics) == 3, f"ожидалось 3 метрики, получено {len(metrics)}"
-    return f"{len(metrics)} метрик"
+    # mAP-метрики: создание + функциональная проверка на случайных масках
+    map_metrics = get_segmentation_metrics(["mAP", "mAP0.5:0.95"])
+    assert len(map_metrics) == 2, f"ожидалось 2 mAP метрики, получено {len(map_metrics)}"
+    probs = torch.rand(1, 1, 32, 32)
+    masks = (torch.rand(1, 1, 32, 32) > 0.8).float()
+    preds, targets = masks_to_coco_detection(probs, masks)
+    for metric in map_metrics:
+        metric.update(preds, targets)
+        val = metric.compute()
+        assert torch.isfinite(val), f"{metric.__class__.__name__} вернул не-конечное значение"
+    return "3 метрики + 2 mAP (map_50, map)"
 
 
 # ---------------------------------------------------------------------------
