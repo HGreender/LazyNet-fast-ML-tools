@@ -9,6 +9,7 @@ TaskSpec + builder'ом + компактным трейнером, без изм
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -18,6 +19,7 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 from tqdm import tqdm
 
+from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.registry import MODEL_REGISTRY, TASK_REGISTRY
 from fast_ml_tools.tasks.base import TaskSpec
 
@@ -49,7 +51,7 @@ for _name in ("resnet18", "resnet50", "efficientnet_b0", "mobilenet_v3_small"):
 class ClassDirsDataset(Dataset):
     """Датасет классификации в формате ImageFolder: root/<class_name>/*.jpg."""
 
-    def __init__(self, root_dir: str, transform=None):
+    def __init__(self, root_dir: PathArg, transform=None):
         self.root_dir = root_dir
         self.transform = transform
         self.classes = sorted(
@@ -168,9 +170,9 @@ class ClassificationNet:
     def __init__(self,
                  model_name: str = None,
                  model=None,
-                 model_path: str = None,
-                 train_dir: str = None,
-                 val_dir: str = None,
+                 model_path: PathArg = None,
+                 train_dir: PathArg = None,
+                 val_dir: PathArg = None,
                  image_size: tuple = (224, 224),
                  epochs: int = 10,
                  batch_size: int = 32,
@@ -179,12 +181,15 @@ class ClassificationNet:
                  early_stopping_threshold: int = 5,
                  device_id: int = 0,
                  num_workers: int = 0,
-                 verbose: bool = True):
+                 verbose: bool = True,
+                 base_dir: PathArg = None):
         from fast_ml_tools.ml.utils import get_device
         self.device = get_device(device_id)
         self.verbose = verbose
         self.image_size = image_size
-        self.model_path = model_path
+        # Пути нормализуются: str | Path → Path относительно base_dir
+        self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
+        self.model_path = resolve_path(model_path, self.base_dir)
         self._epochs = epochs
 
         self.model = None
@@ -197,7 +202,9 @@ class ClassificationNet:
         # создаём модель с правильной финальной головой — иначе при N!=2
         # логиты не совпадут с метками и CrossEntropyLoss упадёт.
         if train_dir:
-            self._build_loaders(train_dir, val_dir, batch_size, num_workers)
+            self._build_loaders(resolve_path(train_dir, self.base_dir),
+                                resolve_path(val_dir, self.base_dir),
+                                batch_size, num_workers)
 
         if model is not None:
             self.model = model
@@ -238,9 +245,10 @@ class ClassificationNet:
         self.train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True,
                                        num_workers=num_workers, pin_memory=True)
 
-    def fit(self, save_model_path: str = './lazy_data/models/best_classifier.pth'):
+    def fit(self, save_model_path: PathArg = './lazy_data/models/best_classifier.pth'):
         if self.trainer is None:
             raise RuntimeError("Невозможно запустить fit(): нет train_dir/модели/лоадера")
+        save_model_path = resolve_path(save_model_path, self.base_dir)
         self.trainer.fit(epochs=self._epochs, save_path=save_model_path)
         self.model_path = save_model_path
 
@@ -254,9 +262,11 @@ class ClassificationNet:
         top_idx = np.argsort(probs)[::-1][:top_k]
         return [(self.classes[i] if self.classes else str(i), float(probs[i])) for i in top_idx]
 
-    def predict_folder(self, input_dir: str, output_dir: str = './lazy_data/class_predictions/'):
+    def predict_folder(self, input_dir: PathArg, output_dir: PathArg = './lazy_data/class_predictions/'):
         """Пакетный предикт папки; сохраняет CSV с классами и вероятностями."""
         import csv
+        input_dir = resolve_path(input_dir, self.base_dir)
+        output_dir = resolve_path(output_dir, self.base_dir)
         os.makedirs(output_dir, exist_ok=True)
         files = sorted(
             os.path.join(input_dir, f) for f in os.listdir(input_dir)

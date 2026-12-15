@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+
 import torch
 import numpy as np
 import torch.nn as nn
@@ -12,6 +14,7 @@ from fast_ml_tools.ml.augmentations import (get_grayscale_imagenet_augmentation,
 from fast_ml_tools.ml.utils import (get_device,
                                     get_model_in_channels,
                                     resolve_stride)
+from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from albumentations import Normalize
 
 
@@ -73,7 +76,7 @@ class LazyNet:
     def __init__(
             self,
             model_name: str = None,
-            model_path: str = None,
+            model_path: PathArg = None,
             model=None,
             loss_name: str = None,
             loss_class: type[nn.Module] | None = None,
@@ -86,10 +89,10 @@ class LazyNet:
             positive_crop_prob: float = 0.5,
             tile_pad_value: int = 0,
             tile_stitch_mode: str = "mean",
-            train_img_dirs: list[str] = None,
-            train_mask_dirs: list[str] = None,
-            val_img_dirs: list[str] = None,
-            val_mask_dirs: list[str] = None,
+            train_img_dirs: list[PathArg] = None,
+            train_mask_dirs: list[PathArg] = None,
+            val_img_dirs: list[PathArg] = None,
+            val_mask_dirs: list[PathArg] = None,
             mask_suffix: str | list[str] = "_mask",
             train_ratio: float = 0.8,
             train_val_seed: int = 42,
@@ -107,11 +110,23 @@ class LazyNet:
             metric_names: list = None,
             stratify_by_mask: bool = True,
             min_pixels_threshold: int = 10,
-            positive_weight: float = 1.0
+            positive_weight: float = 1.0,
+            base_dir: PathArg = None
     ):
+        ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
+        Работает со списками папок с изображениями и масками.
+
+        Все пути принимаются как ``str``, так и ``pathlib.Path``. Относительные
+        пути резолвятся относительно ``base_dir`` (абсолютные — как есть),
+        поэтому пользователь может писать::
+
+            net = fml.train(base_dir="./runs", train_img_dirs=["imgs"], ...)
+        '''
         self.device = get_device(device_id)
         self.verbose = verbose
-        self.model_path = model_path
+        # Базовая папка для относительных путей; нормализация — внутри библиотеки
+        self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
+        self.model_path = resolve_path(model_path, self.base_dir)
         self.mask_suffix = mask_suffix
         self.model = None
         self.num_workers = num_workers
@@ -126,6 +141,12 @@ class LazyNet:
         self.lr_factor = lr_factor
         self.early_stopping_threshold = early_stopping_threshold
         self.batch_size = batch_size
+        # Папки с данными нормализуются один раз и используются и ниже (создание
+        # датасетов), и в self.* (сериализуемый конфиг)
+        train_img_dirs = resolve_path_list(train_img_dirs, self.base_dir)
+        train_mask_dirs = resolve_path_list(train_mask_dirs, self.base_dir)
+        val_img_dirs = resolve_path_list(val_img_dirs, self.base_dir)
+        val_mask_dirs = resolve_path_list(val_mask_dirs, self.base_dir)
         self.train_img_dirs = train_img_dirs
         self.train_mask_dirs = train_mask_dirs
         self.val_img_dirs = val_img_dirs
@@ -362,10 +383,15 @@ class LazyNet:
     def available_losses(self) -> list[str]:
         return sorted(LOSS_REGISTRY.available())
 
-    def load_weights(self, path: str):
+    def _resolve(self, path: PathArg | None) -> Path | None:
+        """Нормализует путь: ``str | Path`` → ``Path`` относительно ``base_dir``."""
+        return resolve_path(path, self.base_dir)
+
+    def load_weights(self, path: PathArg):
         """Загрузка весов модели"""
         if self.model is None:
             raise RuntimeError("Модель не инициализирована. Укажите model_name или передайте объект model.")
+        path = self._resolve(path)
         if not os.path.exists(path):
             raise FileNotFoundError(f"Файл модели не найден: {path}")
 
@@ -377,7 +403,7 @@ class LazyNet:
 
     def export_to_onnx(
             self,
-            onnx_path: str = './lazy_data/models/model.onnx',
+            onnx_path: PathArg = './lazy_data/models/model.onnx',
             input_shape: tuple = None,
             opset_version: int = 17,
             dynamic_axes: dict = None
@@ -394,6 +420,8 @@ class LazyNet:
         """
         if self.model is None:
             raise RuntimeError("Модель не инициализирована. Невозможно выполнить экспорт.")
+
+        onnx_path = self._resolve(onnx_path)
 
         if input_shape is None:
             # Высоту/ширину берём из image_size, количество каналов по умолчанию 3
@@ -435,16 +463,21 @@ class LazyNet:
 
     def fit(
             self,
-            save_model_path: str = './lazy_data/models/best_model.pth',
-            save_logs_path: str = './lazy_data/logs/training_logs.json',
-            save_checkpoint_path: str = None,
-            load_checkpoint_path: str = None,
+            save_model_path: PathArg = './lazy_data/models/best_model.pth',
+            save_logs_path: PathArg = './lazy_data/logs/training_logs.json',
+            save_checkpoint_path: PathArg = None,
+            load_checkpoint_path: PathArg = None,
             auto_save_config: bool = True
     ):
         if self.trainer is None:
             raise RuntimeError(
                 "Невозможно запустить fit(): не инициализирован Trainer. "
                 "Проверьте наличие model, train_img_dirs, train_mask_dirs и loss_name.")
+
+        save_model_path = self._resolve(save_model_path)
+        save_logs_path = self._resolve(save_logs_path)
+        save_checkpoint_path = self._resolve(save_checkpoint_path)
+        load_checkpoint_path = self._resolve(load_checkpoint_path)
 
         os.makedirs(os.path.dirname(save_model_path) or '.', exist_ok=True)
         os.makedirs(os.path.dirname(save_logs_path) or '.', exist_ok=True)
@@ -470,7 +503,7 @@ class LazyNet:
                 if self.verbose:
                     print(f"Не удалось сохранить конфиг запуска: {e}")
 
-    def save_config(self, path: str = './lazy_data/models/run_config.json'):
+    def save_config(self, path: PathArg = './lazy_data/models/run_config.json'):
         """Сохраняет сериализуемый конфиг запуска рядом с весами (воспроизводимость).
 
         Пример::
@@ -481,13 +514,14 @@ class LazyNet:
             net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
         """
         from fast_ml_tools.config import TrainConfig
+        path = self._resolve(path)
         TrainConfig.from_lazy_net(self).save(path)
         return path
 
     def fit_with_optuna(
             self,
             trial,
-            save_dir: str = './optuna_trials',
+            save_dir: PathArg = './optuna_trials',
             epochs: int = None,
             use_checkpoints: bool | None = None
     ):
@@ -500,6 +534,7 @@ class LazyNet:
                 "Невозможно запустить fit_with_optuna(): не инициализирован Trainer."
             )
 
+        save_dir = self._resolve(save_dir)
         # Создаем директорию для trial
         trial_dir = os.path.join(save_dir, f'trial_{trial.number}')
         os.makedirs(trial_dir, exist_ok=True)
@@ -529,13 +564,14 @@ class LazyNet:
 
     def draw_logs(
             self,
-            logs_path: str = None,
+            logs_path: PathArg = None,
             show_metrics: bool = True,
             metric_names: list[str] = None
     ):
         if metric_names is None:
             metric_names = self.metric_names
 
+        logs_path = self._resolve(logs_path)
         if self.train_logs is not None or logs_path:
             plot_epochs_data(
                 self.train_logs,
@@ -591,12 +627,12 @@ class LazyNet:
 
     def predict_single(
             self,
-            image_path: str,
+            image_path: PathArg,
             threshold: float = 0.5,
             visualize: bool = True,
-            save_concat_path: str = None,
-            save_mask_path: str = None,
-            save_overlay_path: str = None,
+            save_concat_path: PathArg = None,
+            save_mask_path: PathArg = None,
+            save_overlay_path: PathArg = None,
             overlay_color: tuple[int] = (0, 255, 0),
             overlay_strength: float = 0.5,
             use_tiling: bool = None,
@@ -604,12 +640,12 @@ class LazyNet:
     ):
         """Предсказание для одного изображения (делегирование предиктору)."""
         return self.predictor.predict_path(
-            image_path=image_path,
+            image_path=self._resolve(image_path),
             threshold=threshold,
             visualize=visualize,
-            save_concat_path=save_concat_path,
-            save_mask_path=save_mask_path,
-            save_overlay_path=save_overlay_path,
+            save_concat_path=self._resolve(save_concat_path),
+            save_mask_path=self._resolve(save_mask_path),
+            save_overlay_path=self._resolve(save_overlay_path),
             overlay_color=overlay_color,
             overlay_strength=overlay_strength,
             use_tiling=use_tiling,
@@ -635,8 +671,8 @@ class LazyNet:
         return binary_mask
     def predict_folder(
             self,
-            input_dir: str,
-            output_dir: str = './lazy_data/predictions/',
+            input_dir: PathArg,
+            output_dir: PathArg = './lazy_data/predictions/',
             threshold: float = 0.5,
             save_masks: bool = True,
             save_concat: bool = True,
@@ -653,8 +689,8 @@ class LazyNet:
     ):
         """Пакетный инференс папки (делегирование предиктору)."""
         return self.predictor.predict_folder(
-            input_dir=input_dir,
-            output_dir=output_dir,
+            input_dir=self._resolve(input_dir),
+            output_dir=self._resolve(output_dir),
             threshold=threshold,
             save_masks=save_masks,
             save_concat=save_concat,
@@ -672,25 +708,25 @@ class LazyNet:
 
     def visualize_heatmap_contours(
             self,
-            image_path: str,
+            image_path: PathArg,
             min_threshold: float = 1e-5,
-            save_path: str = None,
+            save_path: PathArg = None,
             is_show: bool = True,
             class_idx: int = 0
     ):
         """Визуализация контуров и диапазонов активации (делегирование предиктору)."""
         return self.predictor.visualize_path(
-            image_path=image_path,
+            image_path=self._resolve(image_path),
             min_threshold=min_threshold,
-            save_path=save_path,
+            save_path=self._resolve(save_path),
             is_show=is_show,
             class_idx=class_idx,
         )
 
     def visualize_folder_heatmaps(
             self,
-            input_dir: str,
-            output_dir: str = './lazy_data/heatmap_viz/',
+            input_dir: PathArg,
+            output_dir: PathArg = './lazy_data/heatmap_viz/',
             min_threshold: float = 1e-5,
             class_idx: int = 0,
             save_contours_only: bool = False
@@ -700,8 +736,8 @@ class LazyNet:
         save_contours_only — исторический параметр, больше не используется.
         """
         return self.predictor.visualize_folder(
-            input_dir=input_dir,
-            output_dir=output_dir,
+            input_dir=self._resolve(input_dir),
+            output_dir=self._resolve(output_dir),
             min_threshold=min_threshold,
             class_idx=class_idx,
         )

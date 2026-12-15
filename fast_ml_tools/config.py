@@ -8,7 +8,10 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field, asdict
+from pathlib import Path
 from typing import Any
+
+from fast_ml_tools.paths import PathArg
 
 
 # Поля, которые сериализуются в TrainConfig (имена атрибутов LazyNet)
@@ -45,24 +48,35 @@ class TrainConfig:
         params = {}
         for name in _CONFIG_FIELDS:
             if hasattr(net, name):
-                params[name] = getattr(net, name)
+                params[name] = cls._jsonable(getattr(net, name))
         # tuple -> list для JSON-совместимости
         if isinstance(params.get("image_size"), tuple):
             params["image_size"] = list(params["image_size"])
         return cls(task=task, params=params)
 
+    @staticmethod
+    def _jsonable(value: Any) -> Any:
+        """Path → str (рекурсивно для списков): пути нормализованы внутри,
+        но в JSON хранятся строками — конфиг остаётся переносимым."""
+        if isinstance(value, Path):
+            return str(value)
+        if isinstance(value, (list, tuple)):
+            return [TrainConfig._jsonable(v) for v in value]
+        return value
+
     # --- сериализация ---
     def to_dict(self) -> dict:
         return {"task": self.task, "params": self.params}
 
-    def save(self, path: str):
+    def save(self, path: PathArg):
+        path = Path(os.fspath(path))
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
 
     @classmethod
-    def load(cls, path: str) -> "TrainConfig":
-        with open(path, "r", encoding="utf-8") as f:
+    def load(cls, path: PathArg) -> "TrainConfig":
+        with open(os.fspath(path), "r", encoding="utf-8") as f:
             data = json.load(f)
         return cls(task=data.get("task", "segmentation"), params=data.get("params", {}))
 

@@ -19,6 +19,7 @@ from .api import (
 )
 from .config import TrainConfig
 from .inference import SegmentationPredictor
+from .paths import PathArg, resolve_path, resolve_path_list
 from .plugins import discover_plugins
 from .tasks import (TaskSpec,
                     ClassificationNet,
@@ -51,6 +52,9 @@ __all__ = [
     # инфраструктура
     'TrainConfig',
     'SegmentationPredictor',
+    'resolve_path',
+    'resolve_path_list',
+    'PathArg',
     # реестры
     'MODEL_REGISTRY',
     'LOSS_REGISTRY',

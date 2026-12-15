@@ -15,6 +15,7 @@ from fast_ml_tools.registry import (
     TASK_REGISTRY,
     Registry,
 )
+from fast_ml_tools.paths import PathArg
 from fast_ml_tools.tasks import TaskSpec  # noqa: F401 (публичный re-export)
 import fast_ml_tools.tasks.segmentation  # noqa: F401 (регистрация задачи segmentation)
 
@@ -107,8 +108,21 @@ def train(task: str | None = None,
           model: str | None = None,
           loss: str | None = None,
           config: Any = None,
+          base_dir: PathArg = None,
           **overrides: Any):
     """Создаёт готовую к обучению модель: выбрал задачу и модель — передал данные.
+
+    Все пути (папки с данными, веса) принимаются как ``str``, так и
+    ``pathlib.Path``. Относительные пути резолвятся относительно ``base_dir``
+    внутри библиотеки — ``os.path.join`` на стороне пользователя не нужен:
+
+        net = fml.train(
+            task="segmentation",
+            model="efficientnetb4_unet++",
+            base_dir="./runs/exp1",
+            train_img_dirs=["imgs"],       # → ./runs/exp1/imgs
+            train_mask_dirs=["masks"],     # → ./runs/exp1/masks
+        )
 
     Args:
         task: имя задачи из ``available("task")``; по умолчанию — дефолт задачи
@@ -119,21 +133,12 @@ def train(task: str | None = None,
             по умолчанию берётся дефолт задачи.
         config: ``TrainConfig`` — его параметры служат значениями по умолчанию;
             явные аргументы и **overrides имеют над ними приоритет (воспроизводимость).
+        base_dir: базовая папка для относительных путей (данные, веса, артефакты).
         **overrides: остальные параметры задачи (папки с данными, размер
             изображения, тайлинг, эпохи и т.д.) — передаются builder'у задачи.
 
     Returns:
         Объект с API ``fit()`` / ``predict_*()`` (для segmentation — LazyNet).
-
-    Пример::
-
-        net = fml.train(
-            task="segmentation",
-            model="efficientnetb4_unet++",
-            train_img_dirs=["data/imgs"],
-            train_mask_dirs=["data/masks"],
-        )
-        net.fit()
     """
     if config is not None:
         # TrainConfig: параметры — значения по умолчанию; явные аргументы и
@@ -153,53 +158,85 @@ def train(task: str | None = None,
         raise RuntimeError(f"У задачи '{task}' не задан builder")
     # Валидация имён модели/лосса — ответственность builder'а задачи:
     # для segmentation их выполнит LazyNet через реестры.
-    return spec.builder(
-        model=model or spec.default_model,
-        loss=loss or spec.default_loss,
-        **overrides,
-    )
+    kwargs = dict(model=model or spec.default_model,
+                  loss=loss or spec.default_loss,
+                  **overrides)
+    # base_dir передаём только если задан — кастомные builder'ы со строгими
+    # сигнатурами не ломаются
+    if base_dir is not None:
+        kwargs["base_dir"] = base_dir
+    return spec.builder(**kwargs)
 
 
 def load(task: str = "segmentation",
-         weights: str = "./lazy_data/models/best_model.pth",
+         weights: PathArg = "./lazy_data/models/best_model.pth",
          model: str | None = None,
+         base_dir: PathArg = None,
          **overrides: Any):
     """Загружает обученную модель из файла весов для инференса.
 
     Args:
         task: имя задачи.
-        weights: путь к .pth с сохранёнными весами.
+        weights: путь к .pth с сохранёнными весами (``str`` или ``Path``;
+            относительный путь резолвится относительно ``base_dir``).
         model: имя архитектуры (должна совпадать с обучающей) или nn.Module.
+        base_dir: базовая папка для относительных путей.
         **overrides: параметры инференса (tile_size, mask_suffix и т.д.).
     """
     spec = TASK_REGISTRY.get(task)
     if spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
-    return spec.builder(
-        model=model or spec.default_model,
-        loss=None,
-        model_path=weights,
-        **overrides,
-    )
+    kwargs = dict(model=model or spec.default_model,
+                  loss=None,
+                  model_path=weights,
+                  **overrides)
+    if base_dir is not None:
+        kwargs["base_dir"] = base_dir
+    return spec.builder(**kwargs)
 
 
-def predict(weights: str,
-            input_dir: str,
-            output_dir: str = "./lazy_data/predictions/",
+def predict(weights: PathArg,
+            input_dir: PathArg,
+            output_dir: PathArg = "./lazy_data/predictions/",
             task: str = "segmentation",
             model: str | None = None,
+            base_dir: PathArg = None,
+            predict_kwargs: dict | None = None,
             **overrides: Any):
     """Одна строка от весов до результатов: load() + predict_folder().
 
+    Пути принимаются как ``str``, так и ``Path``; относительные пути
+    резолвятся относительно ``base_dir`` внутри библиотеки.
+
+    Args:
+        weights: путь к .pth с весами.
+        input_dir: папка с изображениями.
+        output_dir: папка для результатов (masks/, overlays/, concat/).
+        task: имя задачи.
+        model: имя архитектуры или nn.Module.
+        base_dir: базовая папка для относительных путей.
+        predict_kwargs: аргументы, передаваемые в ``predict_folder``
+            (threshold, save_masks, batch_size и т.д.).
+        **overrides: параметры инициализации модели (tile_size и т.д.).
+
     Пример::
 
+        # без base_dir — любой str или Path
         fml.predict("best_model.pth", "new_images/", "out/")
+
+        # с base_dir — относительные пути внутри OUT_DIR
+        fml.predict(weights="models/best_model.pth",
+                    input_dir="new_images",
+                    output_dir="predictions",
+                    base_dir=OUT_DIR)
     """
-    net = load(task=task, weights=weights, model=model, **overrides)
-    return net.predict_folder(input_dir, output_dir=output_dir)
+    net = load(task=task, weights=weights, model=model,
+               base_dir=base_dir, **overrides)
+    return net.predict_folder(input_dir, output_dir=output_dir,
+                              **(predict_kwargs or {}))
 
 
-def from_config(config_path: str, **overrides: Any):
+def from_config(config_path: PathArg, **overrides: Any):
     """Восстанавливает объект запуска из сохранённого конфига (воспроизводимость).
 
     Пример::

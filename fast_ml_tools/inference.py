@@ -9,6 +9,7 @@ from __future__ import annotations
 import gc
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -21,6 +22,7 @@ from fast_ml_tools.ml.utils import (get_model_in_channels,
                                     preprocess_image_array_for_model,
                                     postprocess_prediction,
                                     tiled_predict_probs)
+from fast_ml_tools.paths import PathArg
 from fast_ml_tools.visualization import create_overlay_cv2, show_segmentation
 
 VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
@@ -30,16 +32,16 @@ def identity_collate(my_batch):
     return my_batch
 
 
-def _read_image_rgb(image_path: str) -> np.ndarray:
-    image_cv = cv2.imread(image_path)
+def _read_image_rgb(image_path: PathArg) -> np.ndarray:
+    image_cv = cv2.imread(os.fspath(image_path))
     if image_cv is None:
         raise FileNotFoundError(f"Не удалось прочитать изображение: {image_path}")
     return cv2.cvtColor(image_cv, cv2.COLOR_BGR2RGB)
 
 
-def _list_images(input_dir: str) -> list[str]:
+def _list_images(input_dir: PathArg) -> list[str]:
     files = [
-        os.path.join(input_dir, f)
+        os.path.join(os.fspath(input_dir), f)
         for f in os.listdir(input_dir)
         if f.lower().endswith(VALID_EXTENSIONS)
     ]
@@ -144,12 +146,12 @@ class SegmentationPredictor:
             return binary_mask, prob_map_resized, original_size
         return binary_mask, None, original_size
     def predict_path(self,
-                     image_path: str,
+                     image_path: PathArg,
                      threshold: float = 0.5,
                      visualize: bool = True,
-                     save_concat_path: str | None = None,
-                     save_mask_path: str | None = None,
-                     save_overlay_path: str | None = None,
+                     save_concat_path: PathArg | None = None,
+                     save_mask_path: PathArg | None = None,
+                     save_overlay_path: PathArg | None = None,
                      overlay_color: tuple = (0, 255, 0),
                      overlay_strength: float = 0.5,
                      use_tiling: bool | None = None,
@@ -192,8 +194,8 @@ class SegmentationPredictor:
     # -------------------------------------------------------------- папки
 
     def predict_folder(self,
-                       input_dir: str,
-                       output_dir: str = './lazy_data/predictions/',
+                       input_dir: PathArg,
+                       output_dir: PathArg = './lazy_data/predictions/',
                        threshold: float = 0.5,
                        save_masks: bool = True,
                        save_concat: bool = True,
@@ -391,9 +393,9 @@ class SegmentationPredictor:
         return vis_img
 
     def visualize_path(self,
-                       image_path: str,
+                       image_path: PathArg,
                        min_threshold: float = 1e-5,
-                       save_path: str | None = None,
+                       save_path: PathArg | None = None,
                        is_show: bool = True,
                        class_idx: int = 0,
                        use_tiling: bool | None = None) -> np.ndarray:
@@ -406,10 +408,12 @@ class SegmentationPredictor:
         vis_img = self.draw_contours(prob_map, image_rgb, min_threshold=min_threshold)
 
         if save_path:
-            if not os.path.splitext(save_path)[1]:
-                save_path += '.png'
-            os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
-            cv2.imwrite(save_path, cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
+            # Path-safe добавление расширения (str-конкатенация не работает с Path)
+            save_path = Path(os.fspath(save_path))
+            if not save_path.suffix:
+                save_path = save_path.with_suffix('.png')
+            os.makedirs(save_path.parent, exist_ok=True)
+            cv2.imwrite(os.fspath(save_path), cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
             print(f"Визуализация сохранена в {save_path}")
 
         if is_show:
@@ -428,8 +432,8 @@ class SegmentationPredictor:
         return vis_img
 
     def visualize_folder(self,
-                         input_dir: str,
-                         output_dir: str = './lazy_data/heatmap_viz/',
+                         input_dir: PathArg,
+                         output_dir: PathArg = './lazy_data/heatmap_viz/',
                          min_threshold: float = 1e-5,
                          class_idx: int = 0,
                          use_tiling: bool | None = None):

@@ -2,18 +2,20 @@ import optuna
 import torch
 import gc
 import os
+from pathlib import Path
 
 from fast_ml_tools import LazyNet
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
+from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 
 
 class LazyNetOptuna:
     def __init__(
             self,
             # --- Данные ---
-            train_img_dirs: list[str],
-            train_mask_dirs: list[str],
+            train_img_dirs: list[PathArg],
+            train_mask_dirs: list[PathArg],
             mask_suffix: str | list[str] = "_mask",
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
             image_size: tuple = (512, 512),
@@ -27,10 +29,11 @@ class LazyNetOptuna:
             num_workers: int = 0,
             epochs: int = 30,
             n_trials: int = 30,
-            save_dir: str = './optuna_trials',
+            save_dir: PathArg = './optuna_trials',
             use_checkpoints: bool | None = None,
             train_ratio: float = 0.8,
             train_val_seed: int = 42,
+            base_dir: PathArg = None,
 
             # --- Настройки балансировки (по умолчанию включены) ---
             stratify_by_mask: bool = True,
@@ -59,8 +62,10 @@ class LazyNetOptuna:
             direction: str = "minimize",
             factory: callable = None
     ):
-        self.train_img_dirs = train_img_dirs
-        self.train_mask_dirs = train_mask_dirs
+        # Пути нормализуются здесь: str | Path → Path относительно base_dir
+        self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
+        self.train_img_dirs = resolve_path_list(train_img_dirs, self.base_dir)
+        self.train_mask_dirs = resolve_path_list(train_mask_dirs, self.base_dir)
         self.mask_suffix = mask_suffix
         self.augmentation_fn = augmentation_fn
         self.image_size = image_size
@@ -72,7 +77,7 @@ class LazyNetOptuna:
         self.num_workers = num_workers
         self.default_epochs = epochs
         self.n_trials = n_trials
-        self.save_dir = save_dir
+        self.save_dir = resolve_path(save_dir, self.base_dir)
         self.use_checkpoints = use_checkpoints
         self.train_ratio = train_ratio
         self.train_val_seed = train_val_seed
