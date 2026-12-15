@@ -1,0 +1,36 @@
+"""Задача бинарной/многоклассовой сегментации.
+
+Тонкая обёртка над существующим LazyNet: показывает, как задача
+выражается через TaskSpec, не требуя изменения кода LazyNet.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fast_ml_tools.registry import TASK_REGISTRY
+from fast_ml_tools.tasks.base import TaskSpec
+
+
+def build_segmentation(model: str | None = None,
+                       loss: str | None = None,
+                       **kwargs: Any):
+    """Создаёт LazyNet для сегментации.
+
+    Импорты внутри функции — чтобы модуль задач не тянул torch/smp
+    на этапе импорта пакета (задел под ленивые extras).
+    """
+    from fast_ml_tools.lazy.lazy import LazyNet
+
+    return LazyNet(model_name=model, loss_name=loss, **kwargs)
+
+
+SEGMENTATION_TASK = TaskSpec(
+    name="segmentation",
+    description="Бинарная/многоклассовая сегментация по папкам с изображениями и масками",
+    default_model="efficientnetb4_unet",
+    default_loss="dice_bce",
+    builder=build_segmentation,
+    tags=["vision", "dense-prediction"],
+)
+
+TASK_REGISTRY.register("segmentation")(SEGMENTATION_TASK)

@@ -43,6 +43,7 @@ from fast_ml_tools.ml.datasets import (create_train_val_datasets_from_multiple_d
                                        InferenceDataset,
                                        MultiDirsDataset,
                                        create_weighted_sampler)
+from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 
 MODEL_FACTORIES = {
     'efficientnetb4_unet': efficientnetb4_unet,
@@ -123,9 +124,13 @@ class LazyNet:
         if model is not None:
             self.model = model
         elif model_name is not None:
-            if model_name not in MODEL_FACTORIES:
+            # Сначала legacy-словарь, затем реестр (точка расширения для кастомных моделей)
+            if model_name in MODEL_FACTORIES:
+                self.model = MODEL_FACTORIES[model_name](classes=classes)
+            elif model_name in MODEL_REGISTRY:
+                self.model = MODEL_REGISTRY.get(model_name)(classes=classes)
+            else:
                 raise ValueError(f"Неизвестная модель: {model_name}. Доступны: {self.available_models}")
-            self.model = MODEL_FACTORIES[model_name](classes=classes)
 
         if self.model is not None:
             if model_path:
@@ -252,7 +257,7 @@ class LazyNet:
         self.trainer = None
 
         # Трейнер создаем только если есть модель, данные и лосс
-        if self.model is not None and self.train_loader and loss_name:
+        if self.model is not None and self.train_loader and (loss_name or loss_class):
             self._init_optimizer_scheduler_trainer(
                 lr=lr,
                 weight_decay=weight_decay,
@@ -287,9 +292,13 @@ class LazyNet:
         if loss_class is not None:
             self.loss_fn = loss_class()
         elif loss_name is not None:
-            if loss_name not in LOSS_FACTORIES:
+            # Сначала legacy-словарь, затем реестр (точка расширения для кастомных лоссов)
+            if loss_name in LOSS_FACTORIES:
+                self.loss_fn = LOSS_FACTORIES[loss_name]()
+            elif loss_name in LOSS_REGISTRY:
+                self.loss_fn = LOSS_REGISTRY.get(loss_name)()
+            else:
                 raise ValueError(f"Указан неверный loss_name: {loss_name}. Доступны: {self.available_losses}")
-            self.loss_fn = LOSS_FACTORIES[loss_name]()
         else:
             raise ValueError("Необходимо указать либо loss_name, либо loss_class")
 
@@ -317,11 +326,11 @@ class LazyNet:
 
     @property
     def available_models(self) -> list[str]:
-        return list(MODEL_FACTORIES.keys())
+        return sorted(set(MODEL_FACTORIES) | set(MODEL_REGISTRY.available()))
 
     @property
     def available_losses(self) -> list[str]:
-        return list(LOSS_FACTORIES.keys())
+        return sorted(set(LOSS_FACTORIES) | set(LOSS_REGISTRY.available()))
 
     def load_weights(self, path: str):
         """Загрузка весов модели"""
