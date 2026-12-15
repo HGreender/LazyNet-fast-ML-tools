@@ -14,21 +14,21 @@ except ImportError:
 
 def get_image_size_from_json(item):
     """Пытается получить размер из метаданных JSON"""
-    if 'width' in item and 'height' in item:
-        return (item['width'], item['height'])
-    elif 'size' in item['image']:
-        return (item['image']['size'][0], item['image']['size'][1])
-    else:
+    try:
+        if 'width' in item and 'height' in item:
+            return (item['width'], item['height'])
+        elif 'size' in item['image']:
+            return (item['image']['size'][1], item['image']['size'][0])
+        else:
+            return None
+    except Exception:
         return None
 
 
 def get_image_size_from_file(item_id, base_dir, is_dicom):
     """Пытается получить размер, открыв оригинальный файл"""
     # Пробуем разные расширения
-    extensions = ['.dcm', '.png', '.jpg', '.jpeg', '.bmp'] if not is_dicom else ['.dcm']
-    if not is_dicom:
-        # Для обычных изображений добавим все популярные форматы
-        extensions = ['.png', '.jpg', '.jpeg', '.bmp', '.tiff']
+    extensions = ['.png', '.jpg', '.jpeg', '.bmp', '.tiff'] if not is_dicom else ['.dcm']
 
     for ext in extensions:
         # Для default.json ID обычно совпадают с именем файла
@@ -67,9 +67,10 @@ def create_mask_from_polygon(polygon_points, img_size):
 
 def process_json_to_mask(
         json_path: str,
-        output_dir: str,
         originals_dir: str,
+        output_dir: str,
         label_id: int,
+        with_postfix: bool = False,
         is_dicom: bool = False
 ):
     '''
@@ -77,6 +78,7 @@ def process_json_to_mask(
     :param output_dir: path of output directory for masks
     :param originals_dir: path of original images directory
     :param label_id: pathology ID in the annotation
+    :param with_postfix: whether to add postfix to the output mask
     :param is_dicom: if True, parse DICOM
     '''
     os.makedirs(output_dir, exist_ok=True)
@@ -118,7 +120,11 @@ def process_json_to_mask(
 
         if has_annotation:
             mask_img = Image.fromarray(combined_mask * 255)
-            save_path = os.path.join(output_dir, f"{img_id}_mask.png")
+            if with_postfix:
+                save_path = os.path.join(output_dir, f"{img_id}_mask.png")
+            else:
+                save_path = os.path.join(output_dir, f"{img_id}.png")
             mask_img.save(save_path)
             if i % 10 == 0:
                 print(f"Обработано: {i}/{len(items)} (Размер: {width}x{height})")
+    print("Обработка завершена!")
