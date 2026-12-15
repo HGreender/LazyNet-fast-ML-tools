@@ -227,3 +227,6 @@ logs/
 # Демо-данные и результаты из ноутбуков examples/
 demo_data/
 demo_outputs/
+
+# Дефолтная папка артефактов LazyNet.fit()
+lazy_data/
