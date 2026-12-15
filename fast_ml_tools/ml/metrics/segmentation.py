@@ -85,6 +85,44 @@ def masks_to_coco_detection(probs, masks, threshold: float = 0.5):
     return preds, targets
 
 
+def make_metric_updater(metric):
+    """Возвращает функцию ``update(outputs, masks)`` с учётом специфики метрики.
+
+    Заменяет isinstance-диспетчер в Trainer: каждая метрика сама знает,
+    в каком формате ожидает предсказания и целевые значения.
+
+    - DiceScore(input_format="index") — бинарные индексы [B, H, W];
+    - BinaryAUROC — вероятности после sigmoid;
+    - MeanAveragePrecision — COCO-формат (см. masks_to_coco_detection);
+    - остальные метрики — стандартный update(outputs, masks).
+    """
+    from torchmetrics.classification import BinaryAUROC
+    from torchmetrics.detection import MeanAveragePrecision
+    from torchmetrics.segmentation import DiceScore
+
+    if isinstance(metric, DiceScore):
+        def update(outputs, masks):
+            target = masks.long()
+            if target.dim() == 4 and target.shape[1] == 1:
+                target = target.squeeze(1)
+            pred = (torch.sigmoid(outputs) > 0.5).long()
+            if pred.dim() == 4 and pred.shape[1] == 1:
+                pred = pred.squeeze(1)
+            metric.update(pred, target)
+    elif isinstance(metric, BinaryAUROC):
+        def update(outputs, masks):
+            probs = torch.sigmoid(outputs)
+            metric.update(probs.squeeze(1), masks.squeeze(1).long())
+    elif isinstance(metric, MeanAveragePrecision):
+        def update(outputs, masks):
+            coco_preds, coco_targets = masks_to_coco_detection(torch.sigmoid(outputs), masks)
+            metric.update(coco_preds, coco_targets)
+    else:
+        def update(outputs, masks):
+            metric.update(outputs, masks)
+    return update
+
+
 def get_segmentation_metrics(metric_names: list = None):
     """
     Возвращает список метрик torchmetrics по именам.

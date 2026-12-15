@@ -53,9 +53,29 @@ dev = [
     "pytest>=8.0.0",
 ]
 
+# Task-specific extras: группируют зависимости под конкретную задачу.
+# Базовые зависимости пока содержат всё (обратная совместимость);
+# в будущих версиях база будет урезана, а эти extras станут способом
+# доустановки нужного стека без полного `all`.
+seg = [
+    "segmentation-models-pytorch>=0.4.0",
+    "torchmetrics>=1.9.0",
+    "pycocotools>=2.0.8",
+]
+classify = [
+    "torchvision",
+    "albumentations>=2.0.0",
+]
+tune = [
+    "optuna>=3.6.0",
+]
+
 # Полный набор
 all = [
-    "fast-ml-tools[logging]"
+    "fast-ml-tools[logging]",
+    "fast-ml-tools[seg]",
+    "fast-ml-tools[classify]",
+    "fast-ml-tools[tune]",
 ]
 
 [tool.hatch.build.targets.wheel]

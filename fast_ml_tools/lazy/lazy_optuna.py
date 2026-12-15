@@ -4,7 +4,7 @@ import gc
 import os
 
 from fast_ml_tools import LazyNet
-from fast_ml_tools.lazy.lazy import MODEL_FACTORIES, LOSS_FACTORIES
+from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 
 
@@ -38,9 +38,12 @@ class LazyNetOptuna:
             positive_weight: float = 1.0,
 
             # --- Пространства поиска гиперпараметров (Search Spaces) ---
+            # По умолчанию None -> резолвится в __init__ из реестров (единственная
+            # точка правды); дефолты-словари вычислялись при импорте до заполнения
+            # реестров, поэтому здесь именно None.
             models_space: list = [None],
-            models_names_space: list = MODEL_FACTORIES,
-            losses_space: list = LOSS_FACTORIES,
+            models_names_space: list = None,
+            losses_space: list = None,
             lr_range: tuple = (5e-6, 5e-4),  # (min, max)
             wd_range: tuple = (1e-6, 1e-4),  # (min, max)
             batch_sizes: list = [8, 16, 32],
@@ -53,7 +56,8 @@ class LazyNetOptuna:
 
             # Параметры для Optuna
             study_name: str = "lazynet_seg",
-            direction: str = "minimize"
+            direction: str = "minimize",
+            factory: callable = None
     ):
         self.train_img_dirs = train_img_dirs
         self.train_mask_dirs = train_mask_dirs
@@ -79,10 +83,12 @@ class LazyNetOptuna:
         self.positive_weight = positive_weight
         self.positive_weight_range = positive_weight_range
 
-        # Сохраняем пространства поиска
+        # Сохраняем пространства поиска (None -> из реестров, лениво при создании)
         self.models_space = models_space
-        self.models_names_space = models_names_space
-        self.losses_space = losses_space
+        self.models_names_space = (models_names_space if models_names_space is not None
+                                   else MODEL_REGISTRY.available())
+        self.losses_space = (losses_space if losses_space is not None
+                             else LOSS_REGISTRY.available())
         self.lr_range = lr_range
         self.wd_range = wd_range
         self.batch_sizes = batch_sizes
@@ -92,6 +98,9 @@ class LazyNetOptuna:
 
         self.study_name = study_name
         self.direction = direction
+        # Кастомная фабрика LazyNet-совместимого объекта (для других задач/моделей);
+        # по умолчанию используется LazyNet
+        self.factory = factory or LazyNet
         self.storage = f"sqlite:///{os.path.join(self.save_dir, 'study.db')}"
         self.study = None
 
@@ -123,7 +132,7 @@ class LazyNetOptuna:
                     self.positive_weight_range[1],
                 )
 
-            lazy_net = LazyNet(
+            lazy_net = self.factory(
                 model_name=model_name,
                 model=model,
                 loss_name=loss_name,

@@ -1,9 +1,8 @@
 import os
 import torch
 from tqdm import tqdm
-from torchmetrics.detection import MeanAveragePrecision
 from fast_ml_tools.logging import EpochsLogger
-from fast_ml_tools.ml.metrics import masks_to_coco_detection
+from fast_ml_tools.ml.metrics import make_metric_updater
 import optuna
 
 
@@ -35,6 +34,10 @@ class Trainer:
         # Перемещаем метрики на нужное устройство
         for metric in self.metrics:
             metric.to(self.device)
+
+        # Адаптеры update-логики: специфика формата данных живёт в метриках,
+        # а не в isinstance-диспетчере трейнера
+        self._metric_updaters = [(metric, make_metric_updater(metric)) for metric in self.metrics]
 
         self.logger = EpochsLogger()
 
@@ -96,42 +99,9 @@ class Trainer:
                 loss = self.loss_fn(outputs, masks)
                 running_loss += loss.item() * images.size(0)
 
-                # 1. Подготавливаем Target (маски)
-                # DiceScore(input_format="index") требует LongTensor со значениями классов (0, 1...)
-                target_indices = masks.long()
-                # Если маска имеет форму [B, 1, H, W], убираем размерность канала до [B, H, W]
-                if target_indices.dim() == 4 and target_indices.shape[1] == 1:
-                    target_indices = target_indices.squeeze(1)
-
-                # 2. Подготавливаем Preds (предсказания)
-                # Сначала получаем вероятности (если outputs - это логиты)
-                probs = torch.sigmoid(outputs)
-
-                # Бинаризуем по порогу 0.5, получаем 0 или 1
-                pred_indices = (probs > 0.5).long()
-                # Также убираем размерность канала, если она есть [B, 1, H, W] -> [B, H, W]
-                if pred_indices.dim() == 4 and pred_indices.shape[1] == 1:
-                    pred_indices = pred_indices.squeeze(1)
-
-                # Обновляем метрики
-                for metric in self.metrics:
-                    # Для DiceScore с input_format="index" подаем подготовленные индексы
-                    if isinstance(metric, __import__('torchmetrics.segmentation', fromlist=['DiceScore']).DiceScore):
-                        metric.update(pred_indices, target_indices)
-                    # Для BinaryAUROC нужны вероятности и плоские тензоры
-                    elif isinstance(metric, __import__('torchmetrics.classification',
-                                                       fromlist=['BinaryAUROC']).BinaryAUROC):
-                        # Убираем размерность канала [B, 1, H, W] -> [B, H, W]
-                        probs_flat = probs.squeeze(1)  # Вероятности после sigmoid
-                        targets_flat = masks.squeeze(1).long()
-                        metric.update(probs_flat, targets_flat)
-                    # Для MeanAveragePrecision (mAP) маски конвертируются в COCO-формат:
-                    # связные компоненты -> masks + scores + labels
-                    elif isinstance(metric, MeanAveragePrecision):
-                        coco_preds, coco_targets = masks_to_coco_detection(probs, masks)
-                        metric.update(coco_preds, coco_targets)
-                    else:
-                        metric.update(outputs, masks)
+                # Обновляем метрики через адаптеры (формат данных — забота адаптера)
+                for _metric, update_fn in self._metric_updaters:
+                    update_fn(outputs, masks)
 
                 num_batches += 1
 

@@ -1,24 +1,14 @@
 import os
-import gc
-from tqdm import tqdm
-import cv2
 import torch
 import numpy as np
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from concurrent.futures import ThreadPoolExecutor
 
 from fast_ml_tools.ml.trainer import Trainer
 from fast_ml_tools.ml.metrics import get_segmentation_metrics
-from fast_ml_tools.visualization import (plot_epochs_data, 
-                                         show_segmentation, 
-                                         create_overlay_cv2)
+from fast_ml_tools.visualization import plot_epochs_data
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
-from fast_ml_tools.ml.utils import (preprocess_image_array_for_model,
-                                    postprocess_prediction,
-                                    get_device,
-                                    resolve_stride,
-                                    tiled_predict_probs)
+from fast_ml_tools.ml.utils import get_device, resolve_stride
 from albumentations import Normalize
 
 
@@ -30,35 +20,12 @@ def _norm_from_augmentation(augmentation):
         if isinstance(t, Normalize):
             return list(t.mean), list(t.std)
     return None, None
-from fast_ml_tools.ml.models import (efficientnetb4_unet,
-                                     efficientnetb4_unet_1_channel,
-                                     efficientnetb4_unetpp,
-                                     efficientnetb4_unetpp_1_channel)
-from fast_ml_tools.ml.losses import (DiceBCELoss,
-                                     FocalLoss,
-                                     DiceFocalLoss,
-                                     IoUFocalLoss,
-                                     LovaszBCELoss)
 from fast_ml_tools.ml.datasets import (create_train_val_datasets_from_multiple_dirs,
-                                       InferenceDataset,
                                        MultiDirsDataset,
                                        create_weighted_sampler)
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
-
-MODEL_FACTORIES = {
-    'efficientnetb4_unet': efficientnetb4_unet,
-    'efficientnetb4_unet_1ch': efficientnetb4_unet_1_channel,
-    'efficientnetb4_unet++': efficientnetb4_unetpp,
-    'efficientnetb4_unet++_1ch': efficientnetb4_unetpp_1_channel,
-}
-
-LOSS_FACTORIES = {
-    'focal': FocalLoss,
-    'dice_bce': DiceBCELoss,
-    'dice_focal': DiceFocalLoss,
-    'iou_focal': IoUFocalLoss,
-    'lovasz_bce': LovaszBCELoss,
-}
+# Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
+# точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
 
 
 def identity_collate(my_batch):
@@ -116,6 +83,23 @@ class LazyNet:
         self.model = None
         self.num_workers = num_workers
 
+        # Сохраняем параметры для сериализуемого конфига (save_config/from_config)
+        self.model_name = model_name
+        self.loss_name = loss_name
+        self.device_id = device_id
+        self.lr = lr
+        self.weight_decay = weight_decay
+        self.lr_patience = lr_patience
+        self.lr_factor = lr_factor
+        self.early_stopping_threshold = early_stopping_threshold
+        self.batch_size = batch_size
+        self.train_img_dirs = train_img_dirs
+        self.train_mask_dirs = train_mask_dirs
+        self.val_img_dirs = val_img_dirs
+        self.val_mask_dirs = val_mask_dirs
+        self.train_ratio = train_ratio
+        self.train_val_seed = train_val_seed
+
         # Параметры балансировки
         self.stratify_by_mask = stratify_by_mask
         self.min_pixels_threshold = min_pixels_threshold
@@ -124,10 +108,8 @@ class LazyNet:
         if model is not None:
             self.model = model
         elif model_name is not None:
-            # Сначала legacy-словарь, затем реестр (точка расширения для кастомных моделей)
-            if model_name in MODEL_FACTORIES:
-                self.model = MODEL_FACTORIES[model_name](classes=classes)
-            elif model_name in MODEL_REGISTRY:
+            # Реестр — единственная точка правды и точка расширения для кастомных моделей
+            if model_name in MODEL_REGISTRY:
                 self.model = MODEL_REGISTRY.get(model_name)(classes=classes)
             else:
                 raise ValueError(f"Неизвестная модель: {model_name}. Доступны: {self.available_models}")
@@ -155,6 +137,7 @@ class LazyNet:
         self.tile_pad_value = tile_pad_value
         self.tile_stitch_mode = tile_stitch_mode
         aug_fn = augmentation_fn
+        self.augmentation_fn = aug_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
         # Нормализация для тайлового инференса: та же, что в val-аугментации обучения
@@ -270,6 +253,7 @@ class LazyNet:
             )
 
         self.train_logs = None
+        self._predictor = None
 
     def _init_optimizer_scheduler_trainer(
             self,
@@ -292,10 +276,8 @@ class LazyNet:
         if loss_class is not None:
             self.loss_fn = loss_class()
         elif loss_name is not None:
-            # Сначала legacy-словарь, затем реестр (точка расширения для кастомных лоссов)
-            if loss_name in LOSS_FACTORIES:
-                self.loss_fn = LOSS_FACTORIES[loss_name]()
-            elif loss_name in LOSS_REGISTRY:
+            # Реестр — единственная точка правды и точка расширения для кастомных лоссов
+            if loss_name in LOSS_REGISTRY:
                 self.loss_fn = LOSS_REGISTRY.get(loss_name)()
             else:
                 raise ValueError(f"Указан неверный loss_name: {loss_name}. Доступны: {self.available_losses}")
@@ -326,11 +308,11 @@ class LazyNet:
 
     @property
     def available_models(self) -> list[str]:
-        return sorted(set(MODEL_FACTORIES) | set(MODEL_REGISTRY.available()))
+        return sorted(MODEL_REGISTRY.available())
 
     @property
     def available_losses(self) -> list[str]:
-        return sorted(set(LOSS_FACTORIES) | set(LOSS_REGISTRY.available()))
+        return sorted(LOSS_REGISTRY.available())
 
     def load_weights(self, path: str):
         """Загрузка весов модели"""
@@ -408,7 +390,8 @@ class LazyNet:
             save_model_path: str = './lazy_data/models/best_model.pth',
             save_logs_path: str = './lazy_data/logs/training_logs.json',
             save_checkpoint_path: str = None,
-            load_checkpoint_path: str = None
+            load_checkpoint_path: str = None,
+            auto_save_config: bool = True
     ):
         if self.trainer is None:
             raise RuntimeError(
@@ -427,6 +410,31 @@ class LazyNet:
         )
 
         self.model_path = save_model_path
+
+        # Автосохранение конфига запуска рядом с весами (воспроизводимость):
+        # позже fml.from_config("<dir>/run_config.json", model_path=save_model_path)
+        if auto_save_config:
+            try:
+                config_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                                           'run_config.json')
+                self.save_config(config_path)
+            except Exception as e:
+                if self.verbose:
+                    print(f"Не удалось сохранить конфиг запуска: {e}")
+
+    def save_config(self, path: str = './lazy_data/models/run_config.json'):
+        """Сохраняет сериализуемый конфиг запуска рядом с весами (воспроизводимость).
+
+        Пример::
+
+            net.fit(save_model_path="runs/best.pth")
+            net.save_config("runs/run_config.json")
+            # позже:
+            net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
+        """
+        from fast_ml_tools.config import TrainConfig
+        TrainConfig.from_lazy_net(self).save(path)
+        return path
 
     def fit_with_optuna(
             self,
@@ -490,6 +498,28 @@ class LazyNet:
         else:
             raise FileNotFoundError(f"Файл модели не найден: {logs_path}")
 
+    # ------------------------------------------------------------------ инференс
+    # Вся логика инференса вынесена в SegmentationPredictor (fast_ml_tools/inference.py);
+    # методы ниже — совместимая обёртка над ним (сигнатуры сохранены).
+
+    @property
+    def predictor(self):
+        """Ленивый предиктор сегментации на основе текущей модели и настроек тайлинга."""
+        from fast_ml_tools.inference import SegmentationPredictor
+        if self._predictor is None:
+            self._predictor = SegmentationPredictor(
+                model=self.model,
+                device=self.device,
+                val_augmentation=self.val_augmentation,
+                tile_size=self.tile_size,
+                tile_stride=self.tile_stride,
+                tile_pad_value=self.tile_pad_value,
+                tile_stitch_mode=self.tile_stitch_mode,
+                tiled_mean=self._tiled_mean,
+                tiled_std=self._tiled_std,
+            )
+        return self._predictor
+
     def _predict_mask(
             self,
             image_rgb: np.ndarray,
@@ -498,82 +528,18 @@ class LazyNet:
             class_idx: int = 0,
             use_tiling: bool = None
     ):
-        """
-        Внутренний метод для получения маски и вероятностей из numpy array.
-
-        Args:
-            image_rgb: Изображение в формате RGB (H, W, C)
-            threshold: Порог для бинаризации
-            return_probabilities: Вернуть ли карту вероятностей
-            class_idx: Индекс класса для многоклассовой модели
+        """(совместимость) → SegmentationPredictor.predict_array.
 
         Returns:
-            tuple: (binary_mask, prob_map_resized, original_size)
+            tuple: (binary_mask, prob_map_resized | None, original_size)
         """
-        if self.model is None:
-            raise RuntimeError("Модель не инициализирована. Невозможно выполнить предсказание.")
-
-        self.model.eval()
-
-        use_tiling = (self.tile_size is not None) if use_tiling is None else use_tiling
-        if use_tiling and self.tile_size:
-            # Тайлинг: инференс в нативном разрешении, без ресайза/растяжения страницы
-            original_size = (image_rgb.shape[1], image_rgb.shape[0])  # (Width, Height)
-            prob_map = tiled_predict_probs(
-                self.model,
-                image_rgb,
-                tile_size=self.tile_size,
-                stride=self.tile_stride,
-                device=self.device,
-                mean=self._tiled_mean,
-                std=self._tiled_std,
-                pad_value=self.tile_pad_value,
-                stitch_mode=self.tile_stitch_mode,
-            )
-            binary_mask = (prob_map >= threshold).astype(np.uint8)
-            if return_probabilities:
-                return binary_mask, prob_map, original_size
-            return binary_mask, None, original_size
-
-        if hasattr(self.model, 'encoder') and hasattr(self.model.encoder, '_conv_stem'):
-            in_channels = self.model.encoder._conv_stem.in_channels
-            if in_channels == 1 and image_rgb.ndim == 3 and image_rgb.shape[-1] == 3:
-                image_rgb = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
-                if image_rgb.ndim == 2:
-                    image_rgb = np.expand_dims(image_rgb, axis=-1) 
-
-        # Препроцессинг изображения
-        input_tensor, original_size = preprocess_image_array_for_model(
-            image_rgb,
-            self.val_augmentation,
-            self.device
+        return self.predictor.predict_array(
+            image_rgb=image_rgb,
+            threshold=threshold,
+            return_probabilities=return_probabilities,
+            class_idx=class_idx,
+            use_tiling=use_tiling,
         )
-
-        with torch.no_grad():
-            output = self.model(input_tensor)
-
-        # Получаем карту вероятностей до постпроцессинга
-        num_channels = output.shape[1]
-        if num_channels == 1:
-            prob_map_raw = torch.sigmoid(output).squeeze().cpu().numpy()
-        else:
-            probs = torch.softmax(output, dim=1)
-            prob_map_raw = probs[:, class_idx, :, :].squeeze().cpu().numpy()
-
-        # Ресайзим карту вероятностей до оригинального размера
-        prob_map_resized = cv2.resize(prob_map_raw, original_size, interpolation=cv2.INTER_LINEAR)
-
-        # Получаем бинарную маску через существующую функцию
-        binary_mask = postprocess_prediction(
-            output,
-            threshold,
-            original_size=original_size,
-            return_probabilities=False  # Мы сами работаем с prob_map_resized
-        )
-
-        if return_probabilities:
-            return binary_mask, prob_map_resized, original_size
-        return binary_mask, None, original_size
 
     def predict_single(
             self,
@@ -588,69 +554,19 @@ class LazyNet:
             use_tiling: bool = None,
             return_probabilities: bool = False
     ):
-        """
-        Предсказание для одного изображения.
-
-        Args:
-            image_path: Путь к изображению
-            threshold: Порог для бинаризации
-            visualize: Показывать ли окно с визуализацией
-            save_concat_path: Путь для сохранения конкатенации (оригинал + маска)
-            save_mask_path: Путь для сохранения бинарной маски
-            save_overlay_path: Путь для сохранения оверлея (маска, наложенная на изображение)
-            overlay_color: Цвет оверлея в RGB, например (0, 255, 0)
-            overlay_strength: Прозрачность оверлея (0-1)
-            return_probabilities: Вернуть ли карту вероятностей
-
-        Returns:
-            binary_mask или (binary_mask, prob_map)
-        """
-        # Загружаем изображение
-        image_cv = cv2.imread(image_path)
-        if image_cv is None:
-            raise FileNotFoundError(f"Не удалось прочитать изображение: {image_path}")
-        image_rgb = cv2.cvtColor(image_cv, cv2.COLOR_BGR2RGB)
-
-        binary_mask, prob_map, _ = self._predict_mask(
-            image_rgb=image_rgb,
+        """Предсказание для одного изображения (делегирование предиктору)."""
+        return self.predictor.predict_path(
+            image_path=image_path,
             threshold=threshold,
-            return_probabilities=True,
-            use_tiling=use_tiling
+            visualize=visualize,
+            save_concat_path=save_concat_path,
+            save_mask_path=save_mask_path,
+            save_overlay_path=save_overlay_path,
+            overlay_color=overlay_color,
+            overlay_strength=overlay_strength,
+            use_tiling=use_tiling,
+            return_probabilities=return_probabilities,
         )
-
-        if save_mask_path:
-            os.makedirs(os.path.dirname(save_mask_path) or '.', exist_ok=True)
-            cv2.imwrite(save_mask_path, binary_mask * 255)
-            print(f'Mask saved to {save_mask_path}')
-
-        if save_overlay_path:
-            try:
-                overlay_img = create_overlay_cv2(
-                    image_rgb,
-                    binary_mask,
-                    color=overlay_color,
-                    alpha=overlay_strength
-                )
-                h, w = image_rgb.shape[:2]
-                if overlay_img.shape[:2] != (h, w):
-                    overlay_img = cv2.resize(overlay_img, (w, h))
-                os.makedirs(os.path.dirname(save_overlay_path) or '.', exist_ok=True)
-                cv2.imwrite(save_overlay_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
-                print(f'Overlay saved to {save_overlay_path}')
-            except Exception as ex:
-                print(f"Ошибка сохранения оверлея: {ex}")
-
-        if visualize or save_concat_path:
-            show_segmentation(
-                image_rgb=image_rgb,
-                binary_mask=binary_mask,
-                save_path=save_concat_path,
-                is_show=visualize
-            )
-
-        if return_probabilities:
-            return binary_mask, prob_map
-        return binary_mask
 
     def predict_image(
             self,
@@ -659,28 +575,16 @@ class LazyNet:
             use_tiling: bool = None,
             return_probabilities: bool = False
     ):
-        """
-        Предсказание для numpy array изображения.
-
-        Args:
-            image_rgb: Изображение в формате RGB (H, W, C)
-            threshold: Порог для бинаризации
-            return_probabilities: Вернуть ли карту вероятностей
-
-        Returns:
-            binary_mask или (binary_mask, prob_map)
-        """
-        binary_mask, prob_map, _ = self._predict_mask(
+        """Предсказание для numpy array изображения (делегирование предиктору)."""
+        binary_mask, prob_map, _ = self.predictor.predict_array(
             image_rgb=image_rgb,
             threshold=threshold,
             return_probabilities=True,
-            use_tiling=use_tiling
+            use_tiling=use_tiling,
         )
-
         if return_probabilities:
             return binary_mask, prob_map
         return binary_mask
-
     def predict_folder(
             self,
             input_dir: str,
@@ -699,165 +603,24 @@ class LazyNet:
             overlay_strength: float = 0.5,
             use_tiling: bool = None,
     ):
-        if self.model is None:
-            raise RuntimeError("Модель не инициализирована.")
-
-        self.model.eval()
-
-        valid_extensions = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
-        all_files = [
-            os.path.join(input_dir, f)
-            for f in os.listdir(input_dir)
-            if f.lower().endswith(valid_extensions)
-        ]
-        all_files.sort()
-
-        if not all_files:
-            print(f"В папке {input_dir} не найдено изображений.")
-            return
-
-        masks_dir = os.path.join(output_dir, 'masks') if save_masks else None
-        concat_dir = os.path.join(output_dir, 'concat') if save_concat else None
-        overlays_dir = os.path.join(output_dir, 'overlays') if save_overlay else None
-        if masks_dir: os.makedirs(masks_dir, exist_ok=True)
-        if concat_dir: os.makedirs(concat_dir, exist_ok=True)
-        if overlays_dir: os.makedirs(overlays_dir, exist_ok=True)
-
-        inf_dataset = InferenceDataset(all_files)
-        inf_loader = DataLoader(
-            inf_dataset, batch_size=batch_size, shuffle=False,
-            num_workers=num_workers, pin_memory=False,
-            collate_fn=identity_collate
+        """Пакетный инференс папки (делегирование предиктору)."""
+        return self.predictor.predict_folder(
+            input_dir=input_dir,
+            output_dir=output_dir,
+            threshold=threshold,
+            save_masks=save_masks,
+            save_concat=save_concat,
+            save_overlay=save_overlay,
+            batch_size=batch_size,
+            num_workers=num_workers,
+            save_workers=save_workers,
+            mask_suffix=mask_suffix,
+            viz_suffix=viz_suffix,
+            overlay_suffix=overlay_suffix,
+            overlay_color=overlay_color,
+            overlay_strength=overlay_strength,
+            use_tiling=use_tiling,
         )
-
-        print(f"Обработка {len(all_files)} изображений (batch={batch_size}, save_workers={save_workers})...")
-
-        executor = ThreadPoolExecutor(max_workers=save_workers)
-        futures = []
-
-        use_tiling = (self.tile_size is not None) if use_tiling is None else use_tiling
-
-        def _save_task(pmap, ow, oh, n, e, img_rgb):
-            # Ресайз маски
-            resized = cv2.resize(pmap, (ow, oh), interpolation=cv2.INTER_LINEAR)
-            binary = (resized >= threshold).astype(np.uint8)
-
-            # 1. Сохранение отдельной маски (как было)
-            if save_masks and masks_dir:
-                cv2.imwrite(os.path.join(masks_dir, f"{n}{mask_suffix}.png"), binary * 255)
-
-            # 2. Оверлей (маска, наложенная на изображение) — нужен
-            #    и для отдельной папки overlays, и для конката
-            overlay_img = None
-            if (save_overlay and overlays_dir) or (save_concat and concat_dir):
-                try:
-                    overlay_img = create_overlay_cv2(
-                        img_rgb,
-                        binary,
-                        color=overlay_color,
-                        alpha=overlay_strength
-                    )
-                    h, w = img_rgb.shape[:2]
-                    if overlay_img.shape[:2] != (h, w):
-                        overlay_img = cv2.resize(overlay_img, (w, h))
-                except Exception as ex:
-                    print(f"Ошибка создания оверлея {n}: {ex}")
-
-            # 3. Сохранение оверлея отдельным файлом
-            if save_overlay and overlays_dir and overlay_img is not None:
-                try:
-                    save_path = os.path.join(overlays_dir, f"{n}{overlay_suffix}{e}")
-                    cv2.imwrite(save_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
-                except Exception as ex:
-                    print(f"Ошибка сохранения оверлея {n}: {ex}")
-
-            # 4. Сохранение тройного конката (Оригинал + Маска + Оверлей)
-            if save_concat and concat_dir and overlay_img is not None:
-                try:
-                    # Создаем визуализацию маски (3 канала, чтобы можно было склеить с RGB)
-                    # binary имеет форму (H, W), превращаем в (H, W, 3)
-                    mask_viz = np.stack([binary * 255] * 3, axis=-1)
-
-                    # Убеждаемся, что все части одного размера
-                    h, w = img_rgb.shape[:2]
-                    if mask_viz.shape[:2] != (h, w):
-                        mask_viz = cv2.resize(mask_viz, (w, h))
-
-                    # Горизонтальная склейка: [Оригинал | Маска | Оверлей]
-                    concat_result = np.hstack([img_rgb, mask_viz, overlay_img])
-
-                    # Сохраняем (конвертируем RGB -> BGR для OpenCV)
-                    save_path = os.path.join(concat_dir, f"{n}{viz_suffix}{e}")
-                    cv2.imwrite(save_path, cv2.cvtColor(concat_result, cv2.COLOR_RGB2BGR))
-
-                except Exception as ex:
-                    print(f"Ошибка сохранения конката {n}: {ex}")
-
-        with torch.no_grad():
-            for batch in tqdm(inf_loader, desc="Processing"):
-                if use_tiling:
-                    # Тайловая ветка: карта вероятностей в нативном разрешении
-                    for item in batch:
-                        if not item['valid']:
-                            continue
-                        prob_map_np = tiled_predict_probs(
-                            self.model,
-                            item['image_rgb'],
-                            tile_size=self.tile_size,
-                            stride=self.tile_stride,
-                            device=self.device,
-                            mean=self._tiled_mean,
-                            std=self._tiled_std,
-                            pad_value=self.tile_pad_value,
-                            stitch_mode=self.tile_stitch_mode,
-                        )
-                        orig_w, orig_h = item['original_size']
-                        name, ext = os.path.splitext(item['filename'])
-                        future = executor.submit(_save_task, prob_map_np, orig_w, orig_h, name, ext, item['image_rgb'])
-                        futures.append(future)
-                    continue
-
-                processed_tensors = []
-                batch_metadata = []
-
-                for item in batch:
-                    if not item['valid']: continue
-                    augmented = self.val_augmentation(image=item['image_rgb'])
-                    processed_tensors.append(augmented['image'])
-                    batch_metadata.append(item)
-
-                if not processed_tensors: continue
-
-                input_batch = torch.stack(processed_tensors).to(self.device, non_blocking=True)
-                outputs = self.model(input_batch)
-
-                if outputs.shape[1] == 1:
-                    probs = torch.sigmoid(outputs).squeeze(1)
-                else:
-                    probs = torch.softmax(outputs, dim=1)[:, 0, :, :]
-
-                probs_cpu = probs.cpu().numpy()
-
-                for i in range(len(batch_metadata)):
-                    item = batch_metadata[i]
-                    prob_map_np = probs_cpu[i]
-                    orig_w, orig_h = item['original_size']
-                    name, ext = os.path.splitext(item['filename'])
-
-                    future = executor.submit(_save_task, prob_map_np, orig_w, orig_h, name, ext, item['image_rgb'])
-                    futures.append(future)
-
-                del input_batch, outputs, probs, probs_cpu, processed_tensors
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-
-        # Ожидаем завершения записи
-        for f in tqdm(futures, desc="Saving"):
-            f.result()
-
-        executor.shutdown(wait=True)
-        gc.collect()
-        print(f"Готово! Результаты в {output_dir}")
 
     def visualize_heatmap_contours(
             self,
@@ -867,121 +630,14 @@ class LazyNet:
             is_show: bool = True,
             class_idx: int = 0
     ):
-        """
-        Визуализирует все контуры патологии и подписывает диапазон их активации.
-        Текст автоматически корректируется, чтобы не выходить за границы изображения.
-        """
-        if self.model is None:
-            raise RuntimeError("Модель не инициализирована.")
-
-        # Загружаем изображение
-        image_cv = cv2.imread(image_path)
-        if image_cv is None:
-            raise FileNotFoundError(f"Не удалось прочитать изображение: {image_path}")
-        image_rgb = cv2.cvtColor(image_cv, cv2.COLOR_BGR2RGB)
-
-        # Используем новый метод для получения данных
-        _, prob_map, original_size = self._predict_mask(
-            image_rgb=image_rgb,
-            threshold=0.5,  # Порог здесь не важен, т.к. мы используем prob_map
-            return_probabilities=True,
-            class_idx=class_idx
+        """Визуализация контуров и диапазонов активации (делегирование предиктору)."""
+        return self.predictor.visualize_path(
+            image_path=image_path,
+            min_threshold=min_threshold,
+            save_path=save_path,
+            is_show=is_show,
+            class_idx=class_idx,
         )
-
-        h, w = original_size
-        vis_img = image_rgb.copy()
-
-        # Находим все связные компоненты выше min_threshold
-        binary_mask = (prob_map >= min_threshold).astype(np.uint8)
-        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask, connectivity=8)
-
-        print(f"Найдено {num_labels - 1} компонент(ов) выше порога {min_threshold}")
-
-        # Цвета для различения компонентов
-        colors = [
-            (0, 255, 0),
-            (255, 0, 0),
-            (0, 255, 255),
-            (255, 0, 255),
-            (255, 255, 0),
-        ]
-
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        font_scale = 0.35  # Уменьшенный шрифт
-        thickness = 1
-
-        for label in range(1, num_labels):  # Пропускаем фон (label=0)
-            component_mask = (labels == label).astype(np.uint8)
-
-            # Вычисляем min и max вероятности ВНУТРИ этого компонента
-            component_probs = prob_map[component_mask > 0]
-
-            if component_probs.size == 0:
-                continue
-
-            p_min = component_probs.min()
-            p_max = component_probs.max()
-
-            # Находим контур компонента
-            contours, _ = cv2.findContours(component_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
-            color = colors[(label - 1) % len(colors)]
-
-            # Рисуем контур
-            cv2.drawContours(vis_img, contours, -1, color, 2)
-
-            # Формируем подпись
-            text = f"{p_min:.5f}-{p_max:.3f}"
-
-            # Определяем начальную позицию рядом с центроидом
-            cx, cy = centroids[label]
-            start_x = int(cx) + 5
-            start_y = int(cy) - 5
-
-            # --- ЛОГИКА ОГРАНИЧЕНИЯ ТЕКСТА В РАМКАХ ИЗОБРАЖЕНИЯ ---
-            (text_w, text_h), baseline = cv2.getTextSize(text, font, font_scale, thickness)
-
-            # Корректировка по X (чтобы не уходило за правый край)
-            if start_x + text_w > w:
-                start_x = w - text_w - 2
-
-            # Корректировка по Y (чтобы не уходило за нижний край)
-            # text_h измеряется от базовой линии вверх, но нам нужно учесть и baseline
-            if start_y + baseline > h:
-                start_y = h - baseline - 2
-
-            # Дополнительная проверка, чтобы текст не уходил за левый/верхний край при сильном сдвиге
-            start_x = max(2, start_x)
-            start_y = max(text_h + 2, start_y)
-
-            text_pos = (start_x, start_y)
-
-            # Рисуем тень (черная подложка) для читаемости
-            cv2.putText(vis_img, text, text_pos, font, font_scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
-            # Рисуем основной текст
-            cv2.putText(vis_img, text, text_pos, font, font_scale, color, thickness, cv2.LINE_AA)
-
-        if save_path:
-            if not os.path.splitext(save_path)[1]:
-                save_path += '.png'
-            os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
-            cv2.imwrite(save_path, cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
-            print(f"Визуализация сохранена в {save_path}")
-
-        if is_show:
-            try:
-                cv2.imshow('Heatmap Contours Visualization', cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
-                cv2.waitKey(0)
-                cv2.destroyAllWindows()
-            except Exception:
-                import matplotlib.pyplot as plt
-                plt.figure(figsize=(12, 12))
-                plt.imshow(vis_img)
-                plt.title(f'Contours & Activation Ranges (thr >= {min_threshold})')
-                plt.axis('off')
-                plt.show()
-
-        return vis_img
 
     def visualize_folder_heatmaps(
             self,
@@ -991,101 +647,13 @@ class LazyNet:
             class_idx: int = 0,
             save_contours_only: bool = False
     ):
+        """Пакетная визуализация тепловых карт (делегирование предиктору).
+
+        save_contours_only — исторический параметр, больше не используется.
         """
-        Пакетная визуализация тепловых карт и контуров для всех изображений в папке.
-
-        Args:
-            input_dir: Папка с исходными изображениями.
-            output_dir: Папка для сохранения результатов.
-            min_threshold: Минимальный порог чувствительности.
-            class_idx: Индекс класса патологии.
-            save_contours_only: Если True, сохраняет только изображение с разметкой (без оригинала рядом).
-        """
-        if self.model is None:
-            raise RuntimeError("Модель не инициализирована.")
-
-        self.model.eval()
-        os.makedirs(output_dir, exist_ok=True)
-
-        valid_extensions = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
-        files = [f for f in os.listdir(input_dir) if f.lower().endswith(valid_extensions)]
-
-        if not files:
-            print(f"В папке {input_dir} не найдено изображений.")
-            return
-
-        print(f"Начинаю пакетную обработку {len(files)} изображений...")
-
-        for filename in tqdm(files, desc="Processing Heatmaps"):
-            img_path = os.path.join(input_dir, filename)
-            name, ext = os.path.splitext(filename)
-
-            try:
-                # Загружаем изображение
-                image_cv = cv2.imread(img_path)
-                if image_cv is None:
-                    raise FileNotFoundError(f"Не удалось прочитать изображение: {img_path}")
-                image_rgb = cv2.cvtColor(image_cv, cv2.COLOR_BGR2RGB)
-
-                # Теперь используем единый метод для получения данных
-                _, prob_map, original_size = self._predict_mask(
-                    image_rgb=image_rgb,
-                    threshold=0.5,
-                    return_probabilities=True,
-                    class_idx=class_idx
-                )
-
-                h, w = original_size
-                vis_img = image_rgb.copy()
-
-                binary_mask = (prob_map >= min_threshold).astype(np.uint8)
-                num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask, connectivity=8)
-
-                colors = [
-                    (0, 255, 0), (255, 0, 0),
-                    (0, 255, 255), (255, 0, 255), (255, 255, 0)
-                ]
-
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                font_scale = 0.35
-                thickness = 1
-
-                for label in range(1, num_labels):
-                    component_mask = (labels == label).astype(np.uint8)
-                    component_probs = prob_map[component_mask > 0]
-
-                    if component_probs.size == 0: continue
-
-                    p_min = component_probs.min()
-                    p_max = component_probs.max()
-
-                    contours, _ = cv2.findContours(component_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                    color = colors[(label - 1) % len(colors)]
-
-                    cv2.drawContours(vis_img, contours, -1, color, 2)
-
-                    text = f"{p_min:.5f}-{p_max:.3f}"
-                    cx, cy = centroids[label]
-                    start_x = int(cx) + 5
-                    start_y = int(cy) - 5
-
-                    (text_w, text_h), baseline = cv2.getTextSize(text, font, font_scale, thickness)
-
-                    if start_x + text_w > w: start_x = w - text_w - 2
-                    if start_y + baseline > h: start_y = h - baseline - 2
-                    start_x = max(2, start_x)
-                    start_y = max(text_h + 2, start_y)
-
-                    text_pos = (start_x, start_y)
-                    cv2.putText(vis_img, text, text_pos, font, font_scale, (0, 0, 0), thickness + 2, cv2.LINE_AA)
-                    cv2.putText(vis_img, text, text_pos, font, font_scale, color, thickness, cv2.LINE_AA)
-
-                # Сохранение результата
-                save_name = f"{name}_viz{ext}"
-                save_path = os.path.join(output_dir, save_name)
-                cv2.imwrite(save_path, cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
-
-            except Exception as e:
-                print(f"Ошибка при обработке {filename}: {e}")
-
-        print(f"Готово! Результаты сохранены в {output_dir}")
+        return self.predictor.visualize_folder(
+            input_dir=input_dir,
+            output_dir=output_dir,
+            min_threshold=min_threshold,
+            class_idx=class_idx,
+        )

@@ -103,18 +103,22 @@ def available(kind: str = "model") -> list[str]:
     return _REGISTRIES[kind].available()
 
 
-def train(task: str = "segmentation",
+def train(task: str | None = None,
           model: str | None = None,
           loss: str | None = None,
+          config: Any = None,
           **overrides: Any):
     """Создаёт готовую к обучению модель: выбрал задачу и модель — передал данные.
 
     Args:
-        task: имя задачи из ``available("task")`` (пока: "segmentation").
+        task: имя задачи из ``available("task")``; по умолчанию — дефолт задачи
+            или "segmentation".
         model: имя модели из ``available("model")`` или готовый nn.Module;
             по умолчанию берётся дефолт задачи.
         loss: имя лосса из ``available("loss")`` или класс nn.Module;
             по умолчанию берётся дефолт задачи.
+        config: ``TrainConfig`` — его параметры служат значениями по умолчанию;
+            явные аргументы и **overrides имеют над ними приоритет (воспроизводимость).
         **overrides: остальные параметры задачи (папки с данными, размер
             изображения, тайлинг, эпохи и т.д.) — передаются builder'у задачи.
 
@@ -131,6 +135,19 @@ def train(task: str = "segmentation",
         )
         net.fit()
     """
+    if config is not None:
+        # TrainConfig: параметры — значения по умолчанию; явные аргументы и
+        # overrides приоритетнее
+        params = dict(config.params)
+        task = task if task is not None else config.task
+        model = model if model is not None else params.pop("model_name", None)
+        loss = loss if loss is not None else params.pop("loss_name", None)
+        # image_size из JSON — список; builder'ам нужен tuple
+        if isinstance(params.get("image_size"), list):
+            params["image_size"] = tuple(params["image_size"])
+        overrides = {**params, **overrides}
+
+    task = task or "segmentation"
     spec = TASK_REGISTRY.get(task)
     if spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
@@ -180,3 +197,14 @@ def predict(weights: str,
     """
     net = load(task=task, weights=weights, model=model, **overrides)
     return net.predict_folder(input_dir, output_dir=output_dir)
+
+
+def from_config(config_path: str, **overrides: Any):
+    """Восстанавливает объект запуска из сохранённого конфига (воспроизводимость).
+
+    Пример::
+
+        net = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
+    """
+    from fast_ml_tools.config import TrainConfig
+    return TrainConfig.load(config_path).build(**overrides)

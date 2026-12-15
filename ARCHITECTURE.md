@@ -35,8 +35,12 @@ fast_ml_tools/
 ├── registry.py        # Registry: реестры моделей/лоссов/задач/аугментаций  [ЕСТЬ]
 ├── tasks/             # TaskSpec — описание задачи + builder                 [ЕСТЬ]
 │   ├── base.py
-│   └── segmentation.py
-├── api.py             # фасад: train()/load()/predict()/available()/register_* [ЕСТЬ]
+│   ├── segmentation.py
+│   └── classification.py   # новая задача (ImageFolder + torchvision)        [ЕСТЬ]
+├── api.py             # фасад: train()/load()/predict()/from_config()/...    [ЕСТЬ]
+├── inference.py       # SegmentationPredictor — единый пайплайн инференса    [ЕСТЬ]
+├── config.py          # TrainConfig — сериализуемый конфиг запуска           [ЕСТЬ]
+├── plugins.py         # discover_plugins() — entry points сторонних пакетов  [ЕСТЬ]
 ├── lazy/              # LazyNet — реализация задачи segmentation             [ЛЕГАСИ]
 ├── ml/                # trainer, datasets, losses, metrics, utils            [ЛЕГАСИ]
 └── ...
@@ -89,12 +93,14 @@ fast_ml_tools/
    fml.available("model"); fml.available("task"); fml.available("loss")
    ```
 
-4. **Ленивые импорты / extras** (в планах): `pip install fast-ml-tools[seg]`,
-   `[classify]`, `[llm]`; тяжёлые импорты — внутри builder'ов (уже так в
-   `tasks/segmentation.py`).
+4. **Ленивые импорты / extras** (ВЫПОЛНЕНО): `pip install fast-ml-tools[seg]`,
+   `[classify]`, `[tune]`; тяжёлые импорты — внутри builder'ов (уже так в
+   `tasks/segmentation.py` и `tasks/classification.py`, где torchvision и
+   albumentations импортируются лениво).
 
-5. **Сериализуемый конфиг** (в планах): `TrainConfig`/`DataConfig`-датаклассы
-   с `save()`/`load()` (YAML/JSON) — воспроизводимость запусков.
+5. **Сериализуемый конфиг** (ВЫПОЛНЕНО): `TrainConfig`-датакласс с
+   `save()`/`load()` (JSON) и `build()` для восстановления запуска.
+   `LazyNet.save_config()` и `fml.from_config()` — воспроизводимость запусков.
 
 ## План миграции (по фазам)
 
@@ -105,30 +111,38 @@ fast_ml_tools/
 - Фасад `train()/load()/predict()/available()`.
 - Тесты `tests/test_registry_api.py`.
 
-### Фаза 2 — разгрузка LazyNet
-- Вынести инференс в `SegmentationPredictor` (единый путь preprocess →
-  forward → postprocess; `predict_single`/`predict_folder`/визуализации
-  используют его же).
-- Удалить дубли `visualize_heatmap_contours`/`visualize_folder_heatmaps`
-  (один метод + флаг пакетности).
-- `LazyNetOptuna`: принимать готовый `LazyNet`/фабрику вместо дублирования
-  30 параметров.
-- Заменить `isinstance`-диспетчер метрик в `Trainer.validate()` на стратегию
-  задачи (`TaskSpec.metrics_adapter`).
+### Фаза 2 — разгрузка LazyNet (ВЫПОЛНЕНО)
+- Инференс вынесен в `SegmentationPredictor` (`inference.py`): единый путь
+  preprocess → forward → postprocess. `predict_single`/`predict_folder`/
+  `_predict_mask`/визуализации — тонкие обёртки-делегаты (сигнатуры сохранены).
+- Дубли `visualize_heatmap_contours`/`visualize_folder_heatmaps` сведены к
+  общему `SegmentationPredictor.draw_contours` + `visualize_path`/`visualize_folder`.
+- `LazyNetOptuna`: принимает параметр `factory` (LazyNet-совместимая фабрика)
+  вместо жёсткой привязки к `LazyNet`.
+- `isinstance`-диспетчер метрик в `Trainer.validate()` заменён на адаптеры
+  `make_metric_updater()` (специфика формата — в самих метриках).
 
-### Фаза 3 — конфиг и воспроизводимость
-- Датаклассы `TrainConfig`/`DataConfig` + `save()/load()`; `fml.train(config=...)`.
-- Автосохранение конфига рядом с весами при `fit()`.
+### Фаза 3 — конфиг и воспроизводимость (ВЫПОЛНЕНО)
+- Датакласс `TrainConfig` (`config.py`) с `save()`/`load()` (JSON) и `build()`.
+- `LazyNet.save_config()` — снимок параметров запуска; `fml.from_config()` —
+  восстановление объекта через фасад.
 
-### Фаза 4 — новые задачи и лёгкие extras
-- `tasks/classification.py`, `tasks/pose.py` и т.д. по образцу segmentation.
-- Перенос тяжёлых зависимостей в optional-dependencies по задачам.
-- Плагин-обнаружение через `importlib.metadata` entry points — сторонние
-  пакеты смогут регистрировать модели/задачи без явного `register_*`.
+### Фаза 4 — новые задачи и лёгкие extras (ВЫПОЛНЕНО)
+- `tasks/classification.py`: `ClassificationNet` + `ClassDirsDataset` +
+  компактный `ClassificationTrainer` + torchvision-модели (resnet18/50,
+  efficientnet_b0, mobilenet_v3_small). Регистрируется как задача `classification`.
+- Task-specific extras в `pyproject.toml`: `[seg]`, `[classify]`, `[tune]`.
+- Плагин-обнаружение через `importlib.metadata` entry points (`plugins.py`,
+  группа `fast_ml_tools`): сторонние пакеты регистрируют модели/задачи
+  автоматически при импорте.
 
 ## Обратная совместимость
 
 `LazyNet` и `LazyNetOptuna` полностью рабочи как раньше; реестры и фасад —
 надстройка. Legacy-словари `MODEL_FACTORIES`/`LOSS_FACTORIES` в `lazy.py`
-остались источником для старых имён, реестры дублируют их как единую
-точку расширения (в фазе 2 словари можно удалить, оставив только реестры).
+**удалены** (фаза 2): их записи перенесены в реестры из `api.py`, которые
+теперь — единственная точка правды для встроенных и кастомных имён.
+`LazyNet` резолвит модели/лоссы только через `MODEL_REGISTRY`/`LOSS_REGISTRY`;
+`LazyNetOptuna` по умолчанию берёт пространства поиска из тех же реестров.
+Публичные имена `LazyNet`/`LazyNetOptuna` и сигнатуры их методов инференса
+сохранены — старый код продолжает работать без изменений.
