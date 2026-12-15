@@ -2,6 +2,8 @@ import cv2
 import numpy as np
 import torch
 
+from .model_channels import get_model_in_channels
+
 
 def resolve_stride(tile_size: int, stride: int | float | None) -> int:
     """
@@ -129,15 +131,6 @@ def stitch_tiles(tile_probs, coords, output_shape: tuple[int, int], tile_size: i
     return acc.astype(np.float32)
 
 
-def _model_in_channels(model) -> int | None:
-    """Число входных каналов из encoder stem (модели segmentation_models)."""
-    encoder = getattr(model, 'encoder', None)
-    stem = getattr(encoder, '_conv_stem', None)
-    if stem is not None:
-        return int(stem.in_channels)
-    return None
-
-
 def tiled_predict_probs(
         model,
         image: np.ndarray,
@@ -185,7 +178,7 @@ def tiled_predict_probs(
     if image.ndim == 3 and image.shape[2] == 1:
         image = image[:, :, 0]
 
-    in_channels = _model_in_channels(model)
+    in_channels = get_model_in_channels(model)
     if in_channels is None:
         in_channels = 1 if image.ndim == 2 else 3
     if in_channels == 1 and image.ndim == 3:

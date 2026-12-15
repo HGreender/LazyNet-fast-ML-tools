@@ -20,7 +20,12 @@ def build_segmentation(model: str | None = None,
     на этапе импорта пакета (задел под ленивые extras).
     """
     from fast_ml_tools.lazy.lazy import LazyNet
+    import torch.nn as nn
 
+    # ``model`` может быть именем из реестра или готовым nn.Module
+    # (docstring fml.train обещает оба варианта)
+    if isinstance(model, nn.Module):
+        return LazyNet(model=model, loss_name=loss, **kwargs)
     return LazyNet(model_name=model, loss_name=loss, **kwargs)
 
 

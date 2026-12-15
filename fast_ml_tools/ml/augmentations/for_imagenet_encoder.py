@@ -49,13 +49,20 @@ def get_manga_panel_bubble_augmentation(phase='train', size=(512, 512)):
 
 
 def get_grayscale_imagenet_augmentation(phase='train', size=(512, 512)):
-    """Аугментации для 1-канальных (Grayscale) медицинских снимков"""
+    """
+    Grayscale-пайплайн для 1-канальных моделей: RGB-вход -> ToGray -> аугментации -> Normalize (1 канал) -> тензор.
+
+    ToGray встроен в пайплайн, поэтому его можно применять напрямую к RGB-выходу
+    датасета (MultiDirsDataset всегда отдаёт RGB). Для моделей с 1-канальным
+    входом (efficientnet*_unet_1ch) LazyNet выбирает этот пайплайн автоматически.
+    """
     # Используем mean/std только для первого канала ImageNet или средние значения
     MEAN_GRAY = 0.485 
     STD_GRAY = 0.229
     
     if phase == 'train':
         return A.Compose([
+            A.ToGray(num_output_channels=1, p=1.0),
             A.HorizontalFlip(p=0.5),
             A.Affine(
                 translate_percent=0.05,
@@ -74,6 +81,7 @@ def get_grayscale_imagenet_augmentation(phase='train', size=(512, 512)):
         ])
     else:
         return A.Compose([
+            A.ToGray(num_output_channels=1, p=1.0),
             A.Resize(size[0], size[1]),
             A.Normalize(mean=[MEAN_GRAY], std=[STD_GRAY]),
             ToTensorV2(),

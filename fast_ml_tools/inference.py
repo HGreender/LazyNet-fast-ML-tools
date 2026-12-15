@@ -17,7 +17,8 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from fast_ml_tools.ml.datasets import InferenceDataset
-from fast_ml_tools.ml.utils import (preprocess_image_array_for_model,
+from fast_ml_tools.ml.utils import (get_model_in_channels,
+                                    preprocess_image_array_for_model,
                                     postprocess_prediction,
                                     tiled_predict_probs)
 from fast_ml_tools.visualization import create_overlay_cv2, show_segmentation
@@ -116,9 +117,8 @@ class SegmentationPredictor:
                 return binary_mask, prob_map, original_size
             return binary_mask, None, original_size
 
-        if hasattr(self.model, 'encoder') and hasattr(self.model.encoder, '_conv_stem'):
-            in_channels = self.model.encoder._conv_stem.in_channels
-            if in_channels == 1 and image_rgb.ndim == 3 and image_rgb.shape[-1] == 3:
+        in_channels = get_model_in_channels(self.model)
+        if in_channels == 1 and image_rgb.ndim == 3 and image_rgb.shape[-1] == 3:
                 image_rgb = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
                 if image_rgb.ndim == 2:
                     image_rgb = np.expand_dims(image_rgb, axis=-1)

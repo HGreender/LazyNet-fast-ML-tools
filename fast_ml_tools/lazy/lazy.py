@@ -7,8 +7,11 @@ from torch.utils.data import DataLoader
 from fast_ml_tools.ml.trainer import Trainer
 from fast_ml_tools.ml.metrics import get_segmentation_metrics
 from fast_ml_tools.visualization import plot_epochs_data
-from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
-from fast_ml_tools.ml.utils import get_device, resolve_stride
+from fast_ml_tools.ml.augmentations import (get_grayscale_imagenet_augmentation,
+                                            get_imagenet_encoder_augmentation)
+from fast_ml_tools.ml.utils import (get_device,
+                                    get_model_in_channels,
+                                    resolve_stride)
 from albumentations import Normalize
 
 
@@ -26,6 +29,36 @@ from fast_ml_tools.ml.datasets import (create_train_val_datasets_from_multiple_d
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 # Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
 # точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
+
+
+def _check_augmentation_channels(val_augmentation, model_channels, model_name=None):
+    """
+    Ранняя ошибка, если аугментация даёт не столько же каналов, сколько ждёт модель.
+
+    Прогоняет пробное изображение 8x8 RGB через валидационный пайплайн и
+    сравнивает число каналов выхода с каналами модели. Превращает «непонятную»
+    ошибку Conv2d в понятное сообщение с инструкцией. Нестандартные пайплайны
+    (не A.Compose с image=...) не проверяются.
+    """
+    if model_channels is None or val_augmentation is None:
+        return
+    try:
+        probe = val_augmentation(image=np.zeros((8, 8, 3), dtype=np.uint8))['image']
+    except Exception:
+        return
+    if isinstance(probe, torch.Tensor):
+        out_channels = probe.shape[0]
+    elif isinstance(probe, np.ndarray) and probe.ndim == 3:
+        out_channels = probe.shape[-1]
+    else:
+        return
+    if out_channels != model_channels:
+        raise ValueError(
+            f"Модель '{model_name}' ожидает {model_channels} канал(ов), "
+            f"но аугментация даёт {out_channels}. Передайте augmentation_fn, "
+            f"совместимый с числом каналов модели (для 1-канальных моделей — "
+            f"grayscale-пайплайн, например get_grayscale_imagenet_augmentation)."
+        )
 
 
 def identity_collate(my_batch):
@@ -136,12 +169,27 @@ class LazyNet:
             raise ValueError(f"tile_stitch_mode должен быть 'mean' или 'max', получен {tile_stitch_mode}")
         self.tile_pad_value = tile_pad_value
         self.tile_stitch_mode = tile_stitch_mode
+
+        # 1-канальные модели: датасет всегда отдаёт RGB, поэтому дефолтный
+        # пайплайн аугментаций даёт 3-канальные тензоры, которые stem такой
+        # модели не примет. Зеркалируем поведение предиктора на инференсе:
+        # автоматически переключаемся на grayscale-пайплайн (ToGray +
+        # Normalize с 1-канальными mean/std).
+        model_channels = get_model_in_channels(self.model)
+        if model_channels == 1 and augmentation_fn is get_imagenet_encoder_augmentation:
+            augmentation_fn = get_grayscale_imagenet_augmentation
+            if self.verbose:
+                print("Модель ожидает 1 канал — автоматически переключаюсь на "
+                      "grayscale-пайплайн аугментаций")
+
         aug_fn = augmentation_fn
         self.augmentation_fn = aug_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
         # Нормализация для тайлового инференса: та же, что в val-аугментации обучения
         self._tiled_mean, self._tiled_std = _norm_from_augmentation(self.val_augmentation)
+        _check_augmentation_channels(self.val_augmentation, model_channels,
+                                     self.model_name or 'custom')
 
         # 2. Датасеты и Лоадеры
         self.train_loader = None

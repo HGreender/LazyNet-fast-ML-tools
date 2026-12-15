@@ -1,4 +1,5 @@
 from .get_device import get_device
+from .model_channels import get_model_in_channels
 from .inference_image_process import preprocess_image_array_for_model, postprocess_prediction
 from .tiling import (compute_tile_starts,
                      crop_tile_padded,
@@ -10,6 +11,7 @@ from .tiling import (compute_tile_starts,
 
 __all__ = [
     'get_device',
+    'get_model_in_channels',
     'preprocess_image_array_for_model',
     'postprocess_prediction',
     'compute_tile_starts',

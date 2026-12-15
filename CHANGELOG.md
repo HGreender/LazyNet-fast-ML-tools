@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- 1-канальные модели (`efficientnet*_unet_1ch`) теперь обучаются «из коробки»: `LazyNet`
+  определяет число входных каналов модели (`get_model_in_channels`) и автоматически
+  переключается на grayscale-пайплайн аугментаций (`ToGray` + `Normalize` с 1-канальными
+  mean/std), если используется дефолтная аугментация; `get_grayscale_imagenet_augmentation`
+  теперь включает `ToGray` и работает от RGB-входа
+- Понятная `ValueError` при несовпадении числа каналов аугментации и входных каналов
+  модели (ранее всплывало «непонятной» ошибкой `Conv2d`)
+- `fml.train(model=<nn.Module>)`: готовый экземпляр модели теперь передаётся билдеру
+  задачи как есть (ранее ошибочно трактовался как имя в реестре)
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
