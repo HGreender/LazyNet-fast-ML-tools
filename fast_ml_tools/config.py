@@ -1,30 +1,71 @@
 """Сериализуемый конфиг запуска: воспроизводимость экспериментов.
 
-TrainConfig — плоское отображение параметров LazyNet в JSON. Позволяет
-сохранить запуск рядом с весами и восстановить его через fml.from_config().
+``SegmentationConfig`` — схема сериализуемых параметров сегментационного
+запуска (единственный источник правды для ``_CONFIG_FIELDS``): добавить
+параметр запуска = одна строка в датаклассе. ``TrainConfig`` — плоское
+отображение параметров любого запуска (задача + params) в JSON: позволяет
+сохранить запуск рядом с весами и восстановить его через ``fml.from_config()``.
 """
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 from fast_ml_tools.paths import PathArg
 
+__all__ = ["SegmentationConfig", "TrainConfig", "_CONFIG_FIELDS"]
 
-# Поля, которые сериализуются в TrainConfig (имена атрибутов LazyNet)
-_CONFIG_FIELDS = (
-    "model_name", "loss_name", "model_path",
-    "train_img_dirs", "train_mask_dirs", "val_img_dirs", "val_mask_dirs",
-    "mask_suffix", "image_size", "tile_size", "tile_stride", "tile_mode",
-    "crops_per_page", "positive_crop_prob", "tile_pad_value", "tile_stitch_mode",
-    "train_ratio", "train_val_seed", "early_stopping_threshold", "epochs",
-    "batch_size", "lr", "lr_patience", "lr_factor", "weight_decay",
-    "device_id", "num_workers", "classes", "metric_names",
-    "stratify_by_mask", "min_pixels_threshold", "positive_weight",
-)
+
+@dataclass
+class SegmentationConfig:
+    """Схема сериализуемых параметров сегментационного запуска.
+
+    Единственный источник правды для списка полей конфига сегментации
+    (``_CONFIG_FIELDS`` выводится отсюда). Имена полей зеркалят атрибуты
+    ``LazyNet`` — конфиг сериализуется через ``LazyNet._config_params()``.
+    Значения по умолчанию — документация дефолтов запуска.
+    """
+
+    model_name: str | None = None
+    loss_name: str | None = None
+    model_path: PathArg | None = None
+    train_img_dirs: list[PathArg] | None = None
+    train_mask_dirs: list[PathArg] | None = None
+    val_img_dirs: list[PathArg] | None = None
+    val_mask_dirs: list[PathArg] | None = None
+    mask_suffix: str | list[str] = "_mask"
+    image_size: tuple = (512, 512)
+    tile_size: int | None = None
+    tile_stride: int | float | None = None
+    tile_mode: str = "random"
+    crops_per_page: int = 1
+    positive_crop_prob: float = 0.5
+    tile_pad_value: int = 0
+    tile_stitch_mode: str = "mean"
+    train_ratio: float = 0.8
+    train_val_seed: int = 42
+    early_stopping_threshold: int = 10
+    epochs: int = 100
+    batch_size: int = 4
+    lr: float = 2.5e-4
+    lr_patience: int = 8
+    lr_factor: float = 0.2
+    weight_decay: float = 1e-4
+    device_id: int = 0
+    num_workers: int = 0
+    classes: list = field(default_factory=lambda: ['target_class'])
+    metric_names: list | None = None
+    stratify_by_mask: bool = True
+    min_pixels_threshold: int = 10
+    positive_weight: float = 1.0
+
+
+# Поля, которые сериализуются в TrainConfig — выводятся из схемы задачи
+# (единственный источник правды: SegmentationConfig)
+_CONFIG_FIELDS = tuple(f.name for f in fields(SegmentationConfig))
 
 
 @dataclass
@@ -44,15 +85,28 @@ class TrainConfig:
     # --- конструкторы ---
     @classmethod
     def from_lazy_net(cls, net, task: str = "segmentation") -> "TrainConfig":
-        """Снимает сериализуемые параметры с объекта LazyNet."""
-        params = {}
-        for name in _CONFIG_FIELDS:
-            if hasattr(net, name):
-                params[name] = cls._jsonable(getattr(net, name))
+        """Снимает сериализуемые параметры с объекта задачи (LazyNet и др.).
+
+        Предпочтительно через контракт ``FastModel._config_params()`` —
+        работает для любой задачи; fallback — перебор ``_CONFIG_FIELDS``.
+        """
+        if hasattr(net, "_config_params"):
+            params = {k: cls._jsonable(v) for k, v in net._config_params().items()}
+        else:
+            params = {}
+            for name in _CONFIG_FIELDS:
+                if hasattr(net, name):
+                    params[name] = cls._jsonable(getattr(net, name))
         # tuple -> list для JSON-совместимости
         if isinstance(params.get("image_size"), tuple):
             params["image_size"] = list(params["image_size"])
-        return cls(task=task, params=params)
+        return cls(task=getattr(net, "task", None) or task, params=params)
+
+    @classmethod
+    def from_params(cls, task: str, params: dict) -> "TrainConfig":
+        """Конфиг из произвольных сериализуемых параметров задачи."""
+        return cls(task=task,
+                   params={k: cls._jsonable(v) for k, v in params.items()})
 
     @staticmethod
     def _jsonable(value: Any) -> Any:

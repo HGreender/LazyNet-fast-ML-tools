@@ -7,6 +7,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (V3 — см. REFACTORING_V3.md)
+- **Engine v2** (`engine.py`): опциональная валидация (`val_loader=None` — best
+  по train_loss), `gradient_accumulation_steps`, per-epoch scheduler
+  (ReduceLROnPlateau шагает по метрике, остальные — по эпохе),
+  `BatchHandler.process()` → `(loss, None, None)` для сценариев без пары
+  «выход/цель» (LLM/VAE/diffusion), ленивый импорт torch внутри модуля
+- **`FastModel.fit()` / `FastModel.predict()`** — контракт задачи зафиксирован
+  в базовом классе; `fml.predict()` зовёт канонический `predict()`
+  (с fallback на `predict_folder()`)
+- **`TaskSpec.defaults`** — дефолты гиперпараметров задачи; порядок мержа:
+  `defaults < config/autodetect < явные overrides`
+- **Реестр детекторов форматов** (`data/detectors.py`): `FormatDetector` +
+  `register_detector(priority)`; встроенные форматы (ImageFolder, `imgs/`+`masks/`,
+  маски суффиксом) зарегистрированы как детекторы; новые форматы (COCO, YOLO,
+  pose-JSON) добавляются плагином без правки ядра
+- **`SegmentationConfig`** — датакласс-схема сериализуемых параметров
+  сегментационного запуска: единственный источник правды, `_CONFIG_FIELDS`
+  выводится из него; `TrainConfig.from_lazy_net()` сериализует через
+  `_config_params()` (работает для любой задачи)
+- **`fml.run()` + `fast-ml run`** — one-liner «кинул папку и ушёл»:
+  train → fit → predict; `name=` собирает артефакты в `runs/<name>/`;
+  возвращает словарь путей (`model_path`, `config_path`, `predictions`)
+- **`SegmentationNet`** — современное имя `LazyNet` (тот же класс; alias
+  для обратной совместимости)
+- Тесты: `test_v3.py` (11 новых тестов; всего 128)
+
+### Fixed (V3)
+- Двойная вложенность `run_config.json` при заданном `base_dir`/`name`:
+  `fit(auto_save_config=True)` повторно резолвил уже нормализованный путь
+  (сегментация и классификация)
+
+### Added
+- **Единый контракт задач** (`fast_ml_tools/protocol.py`): `FastModel` — базовый класс
+  всех объектов, возвращаемых `fml.train()` (`config`, `save_config()`, `_resolve()`).
+  `LazyNet` и `ClassificationNet` наследуют его; у обеих задач появился алиас
+  `predict()` (= `predict_folder()`) и сериализуемый конфиг запуска
+  (классификация раньше конфиг не сериализовала)
+- **Генерик тренировочный цикл** (`fast_ml_tools/engine.py`): `Engine` — epoch loop,
+  early stopping, checkpoint/resume, AMP, seed, логирование, доп. статистика батча
+  (`extra_stats_fn`). `ClassificationTrainer` переписан как компактная спецификация
+  поверх `Engine` (композиция); публичный API сохранён
+- **Метаданные реестров**: `register(..., task=...)`, `get_metadata(name)`,
+  фильтр `available("model", task="classification")`; встроенные модели/лоссы/
+  аугментации регистрируются ленивыми фабриками (torch/smp импортируются при
+  первом создании объекта, а не при импорте пакета)
+- **Автоопределение данных** (`fast_ml_tools/data/`): `detect_data()` + `DataSpec` —
+  формат и задача выводятся по структуре папки (ImageFolder / `imgs/`+`masks/` /
+  маски суффиксом). `fml.train("data/")` и `fml.train(data="data/")` работают
+  без ручного декларирования формата
+- Тесты: `test_engine.py`, `test_autodetect.py`, `test_protocol.py`,
+  `test_light_import.py` (21 новый тест; всего 97)
+
+### Changed
+- **Лёгкое ядро**: `import fast_ml_tools` больше не импортирует torch/cv2/smp/
+  albumentations — тяжёлые классы (`LazyNet`, `LazyNetOptuna`, `SegmentationPredictor`,
+  `ClassificationNet`) подгружаются лениво через `__getattr__` (PEP 562).
+  Базовые зависимости урезаны до `numpy`+`tqdm`; каждый extras (`[seg]`/`[classify]`)
+  теперь содержит полный стек для своей задачи, включая torch
+- `tasks/classification.py`: torch/cv2 переносятся внутрь методов — модуль задач
+  лёгкий на импорте
+
 ### Fixed
 - 1-канальные модели (`efficientnet*_unet_1ch`) теперь обучаются «из коробки»: `LazyNet`
   определяет число входных каналов модели (`get_model_in_channels`) и автоматически

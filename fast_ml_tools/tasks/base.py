@@ -36,3 +36,7 @@ class TaskSpec:
     default_loss: str | None = None
     builder: Callable[..., Any] | None = None
     tags: list[str] = field(default_factory=list)
+    #: Гиперпараметры задачи по умолчанию (epochs, lr, batch_size, ...).
+    #: ``fml.train()`` мержит: ``defaults < config.params/autodetect < явные
+    #: overrides`` — новая задача получает осмысленные дефолты из одного места.
+    defaults: dict[str, Any] = field(default_factory=dict)

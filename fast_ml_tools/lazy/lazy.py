@@ -4,9 +4,8 @@ from pathlib import Path
 import torch
 import numpy as np
 import torch.nn as nn
-from torch.utils.data import DataLoader
 
-from fast_ml_tools.ml.trainer import Trainer
+from fast_ml_tools.engine import Engine
 from fast_ml_tools.ml.metrics import get_segmentation_metrics
 from fast_ml_tools.visualization import plot_epochs_data
 from fast_ml_tools.ml.augmentations import (get_grayscale_imagenet_augmentation,
@@ -26,10 +25,9 @@ def _norm_from_augmentation(augmentation):
         if isinstance(t, Normalize):
             return list(t.mean), list(t.std)
     return None, None
-from fast_ml_tools.ml.datasets import (create_train_val_datasets_from_multiple_dirs,
-                                       MultiDirsDataset,
-                                       create_weighted_sampler)
-from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
+from fast_ml_tools.data_module import SegmentationDataModule
+from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
+from fast_ml_tools.protocol import FastModel
 # Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
 # точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
 
@@ -64,14 +62,34 @@ def _check_augmentation_channels(val_augmentation, model_channels, model_name=No
         )
 
 
+def resolve_augmentation(augmentation_fn, model_channels, verbose=False):
+    """Выбирает пайплайн аугментаций под число каналов модели.
+
+    1-канальные модели: датасет всегда отдаёт RGB, поэтому дефолтный пайплайн
+    даёт 3-канальные тензоры, которые stem такой модели не примет. Автоматически
+    переключаемся на grayscale-пайплайн (ToGray + Normalize с 1-канальными mean/std).
+    """
+    if model_channels == 1 and augmentation_fn is get_imagenet_encoder_augmentation:
+        if verbose:
+            print("Модель ожидает 1 канал — автоматически переключаюсь на "
+                  "grayscale-пайплайн аугментаций")
+        return get_grayscale_imagenet_augmentation
+    return augmentation_fn
+
+
 def identity_collate(my_batch):
     return my_batch
 
 
-class LazyNet:
+class LazyNet(FastModel):
     ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
     Работает со списками папок с изображениями и масками.
+
+    Единый контракт всех задач (``FastModel``): ``config``/``save_config()``
+    сериализуют запуск, ``predict()`` — алиас ``predict_folder()``.
     '''
+
+    task = "segmentation"
 
     def __init__(
             self,
@@ -162,9 +180,13 @@ class LazyNet:
         if model is not None:
             self.model = model
         elif model_name is not None:
-            # Реестр — единственная точка правды и точка расширения для кастомных моделей
+            # Реестр — единственная точка правды и точка расширения для кастомных моделей.
+            # create() адаптируется к контракту фабрики: factory(ctx) — новый стиль,
+            # factory(classes, activation) — legacy (classes передаётся списком имён).
             if model_name in MODEL_REGISTRY:
-                self.model = MODEL_REGISTRY.get(model_name)(classes=classes)
+                n_classes = len(classes) if isinstance(classes, (list, tuple)) else classes
+                ctx = ModelContext(n_classes=n_classes)
+                self.model = MODEL_REGISTRY.create(model_name, ctx=ctx, classes=classes)
             else:
                 raise ValueError(f"Неизвестная модель: {model_name}. Доступны: {self.available_models}")
 
@@ -191,19 +213,10 @@ class LazyNet:
         self.tile_pad_value = tile_pad_value
         self.tile_stitch_mode = tile_stitch_mode
 
-        # 1-канальные модели: датасет всегда отдаёт RGB, поэтому дефолтный
-        # пайплайн аугментаций даёт 3-канальные тензоры, которые stem такой
-        # модели не примет. Зеркалируем поведение предиктора на инференсе:
-        # автоматически переключаемся на grayscale-пайплайн (ToGray +
-        # Normalize с 1-канальными mean/std).
+        # Выбор пайплайна аугментаций под число каналов модели
+        # (grayscale-костыль для 1-канальных моделей — в resolve_augmentation)
         model_channels = get_model_in_channels(self.model)
-        if model_channels == 1 and augmentation_fn is get_imagenet_encoder_augmentation:
-            augmentation_fn = get_grayscale_imagenet_augmentation
-            if self.verbose:
-                print("Модель ожидает 1 канал — автоматически переключаюсь на "
-                      "grayscale-пайплайн аугментаций")
-
-        aug_fn = augmentation_fn
+        aug_fn = resolve_augmentation(augmentation_fn, model_channels, self.verbose)
         self.augmentation_fn = aug_fn
         self.train_augmentation = aug_fn(phase='train', size=image_size)
         self.val_augmentation = aug_fn(phase='valid', size=image_size)
@@ -212,95 +225,29 @@ class LazyNet:
         _check_augmentation_channels(self.val_augmentation, model_channels,
                                      self.model_name or 'custom')
 
-        # 2. Датасеты и Лоадеры
-        self.train_loader = None
-        self.val_loader = None
-        self.train_dataset = None
-        self.val_dataset = None
-
-        if train_img_dirs and train_mask_dirs:
-            if len(train_img_dirs) != len(train_mask_dirs):
-                raise ValueError("Количество папок с изображениями и масками для обучения должно совпадать.")
-
-            if val_img_dirs is None or val_mask_dirs is None:
-                self.train_dataset, self.val_dataset = create_train_val_datasets_from_multiple_dirs(
-                    img_dirs=train_img_dirs,
-                    mask_dirs=train_mask_dirs,
-                    train_ratio=train_ratio,
-                    seed=train_val_seed,
-                    train_augmentation=self.train_augmentation,
-                    val_augmentation=self.val_augmentation,
-                    mask_suffix=self.mask_suffix,
-                    stratify_by_mask=self.stratify_by_mask,
-                    min_pixels_threshold=self.min_pixels_threshold,
-                    tile_size=self.tile_size,
-                    tile_stride=self.tile_stride,
-                    tile_mode=self.tile_mode,
-                    crops_per_page=self.crops_per_page,
-                    positive_crop_prob=self.positive_crop_prob
-                )
-            else:
-                if len(val_img_dirs) != len(val_mask_dirs):
-                    raise ValueError("Количество папок с изображениями и масками для валидации должно совпадать.")
-
-                self.train_dataset = MultiDirsDataset(
-                    img_dirs=train_img_dirs,
-                    mask_dirs=train_mask_dirs,
-                    augmentation=self.train_augmentation,
-                    mask_suffix=self.mask_suffix,
-                    tile_size=self.tile_size,
-                    tile_stride=self.tile_stride,
-                    tile_mode=self.tile_mode,
-                    crops_per_page=self.crops_per_page,
-                    positive_crop_prob=self.positive_crop_prob
-                )
-                self.val_dataset = MultiDirsDataset(
-                    img_dirs=val_img_dirs,
-                    mask_dirs=val_mask_dirs,
-                    augmentation=self.val_augmentation,
-                    mask_suffix=self.mask_suffix,
-                    tile_size=self.tile_size,
-                    tile_stride=self.tile_stride,
-                    tile_mode=self.tile_mode,
-                    crops_per_page=self.crops_per_page,
-                    positive_crop_prob=self.positive_crop_prob
-                )
-
-            if self.train_dataset:
-                # use_sampler = self.stratify_by_mask and isinstance(self.train_dataset, type(self.val_dataset))
-
-                if isinstance(self.train_dataset, type(self.val_dataset)) and hasattr(self.train_dataset, 'samples'):
-                    sampler = create_weighted_sampler(
-                        self.train_dataset,
-                        min_pixels_threshold=self.min_pixels_threshold,
-                        positive_weight=self.positive_weight
-                    )
-
-                    self.train_loader = DataLoader(
-                        self.train_dataset,
-                        batch_size=batch_size,
-                        sampler=sampler,  # Используем sampler вместо shuffle
-                        num_workers=self.num_workers,
-                        pin_memory=True
-                    )
-                else:
-                    # Если используются разные классы датасетов или sampler не применим, используем обычный shuffle
-                    self.train_loader = DataLoader(
-                        self.train_dataset,
-                        batch_size=batch_size,
-                        shuffle=True,
-                        num_workers=self.num_workers,
-                        pin_memory=True
-                    )
-
-            if self.val_dataset:
-                self.val_loader = DataLoader(
-                    self.val_dataset,
-                    batch_size=batch_size,
-                    shuffle=False,
-                    num_workers=self.num_workers,
-                    pin_memory=True
-                )
+        # 2. Данные: датасеты и лоадеры — делегировано SegmentationDataModule
+        # (train/val-сплит, взвешенный сэмплер, тайлинг — вся сборка внутри модуля)
+        self.data = SegmentationDataModule(
+            train_img_dirs=train_img_dirs,
+            train_mask_dirs=train_mask_dirs,
+            val_img_dirs=val_img_dirs,
+            val_mask_dirs=val_mask_dirs,
+            mask_suffix=self.mask_suffix,
+            train_ratio=train_ratio,
+            seed=train_val_seed,
+            train_augmentation=self.train_augmentation,
+            val_augmentation=self.val_augmentation,
+            tile_size=self.tile_size,
+            tile_stride=self.tile_stride,
+            tile_mode=self.tile_mode,
+            crops_per_page=self.crops_per_page,
+            positive_crop_prob=self.positive_crop_prob,
+            stratify_by_mask=self.stratify_by_mask,
+            min_pixels_threshold=self.min_pixels_threshold,
+            positive_weight=self.positive_weight,
+            batch_size=batch_size,
+            num_workers=self.num_workers,
+        )
 
         # 3. Оптимизатор, Лосс и Трейнер
         self.optimizer = None
@@ -323,6 +270,25 @@ class LazyNet:
 
         self.train_logs = None
         self._predictor = None
+
+    # -- доступ к данным: делегировано SegmentationDataModule (self.data) --
+    # атрибуты сохранены для обратной совместимости (тесты, внешний код)
+
+    @property
+    def train_loader(self):
+        return self.data.train_loader
+
+    @property
+    def val_loader(self):
+        return self.data.val_loader
+
+    @property
+    def train_dataset(self):
+        return self.data.train_dataset
+
+    @property
+    def val_dataset(self):
+        return self.data.val_dataset
 
     def _init_optimizer_scheduler_trainer(
             self,
@@ -347,7 +313,7 @@ class LazyNet:
         elif loss_name is not None:
             # Реестр — единственная точка правды и точка расширения для кастомных лоссов
             if loss_name in LOSS_REGISTRY:
-                self.loss_fn = LOSS_REGISTRY.get(loss_name)()
+                self.loss_fn = LOSS_REGISTRY.create(loss_name)
             else:
                 raise ValueError(f"Указан неверный loss_name: {loss_name}. Доступны: {self.available_losses}")
         else:
@@ -362,7 +328,7 @@ class LazyNet:
 
         metrics = get_segmentation_metrics(metric_names)
 
-        self.trainer = Trainer(
+        self.trainer = Engine(
             model=self.model,
             train_loader=self.train_loader,
             val_loader=self.val_loader,
@@ -382,10 +348,6 @@ class LazyNet:
     @property
     def available_losses(self) -> list[str]:
         return sorted(LOSS_REGISTRY.available())
-
-    def _resolve(self, path: PathArg | None) -> Path | None:
-        """Нормализует путь: ``str | Path`` → ``Path`` относительно ``base_dir``."""
-        return resolve_path(path, self.base_dir)
 
     def load_weights(self, path: PathArg):
         """Загрузка весов модели"""
@@ -471,7 +433,7 @@ class LazyNet:
     ):
         if self.trainer is None:
             raise RuntimeError(
-                "Невозможно запустить fit(): не инициализирован Trainer. "
+                "Невозможно запустить fit(): не инициализирован Engine. "
                 "Проверьте наличие model, train_img_dirs, train_mask_dirs и loss_name.")
 
         save_model_path = self._resolve(save_model_path)
@@ -482,13 +444,14 @@ class LazyNet:
         os.makedirs(os.path.dirname(save_model_path) or '.', exist_ok=True)
         os.makedirs(os.path.dirname(save_logs_path) or '.', exist_ok=True)
 
-        self.train_logs = self.trainer.fit(
+        result = self.trainer.fit(
             epochs=self.epochs,
             save_path=save_model_path,
             log_path=save_logs_path,
             save_checkpoint_path=save_checkpoint_path,
             resume_from=load_checkpoint_path
         )
+        self.train_logs = result["train_logs"]
 
         self.model_path = save_model_path
 
@@ -498,25 +461,25 @@ class LazyNet:
             try:
                 config_path = os.path.join(os.path.dirname(save_model_path) or '.',
                                            'run_config.json')
-                self.save_config(config_path)
+                # save_model_path уже нормализован относительно base_dir —
+                # пишем напрямую, без повторного resolve (иначе двойная вложенность)
+                self.config.save(config_path)
             except Exception as e:
                 if self.verbose:
                     print(f"Не удалось сохранить конфиг запуска: {e}")
 
-    def save_config(self, path: PathArg = './lazy_data/models/run_config.json'):
-        """Сохраняет сериализуемый конфиг запуска рядом с весами (воспроизводимость).
+    def _config_params(self) -> dict:
+        """Сериализуемые параметры запуска (единый контракт FastModel)."""
+        from fast_ml_tools.config import _CONFIG_FIELDS
+        return {name: getattr(self, name)
+                for name in _CONFIG_FIELDS if hasattr(self, name)}
 
-        Пример::
-
-            net.fit(save_model_path="runs/best.pth")
-            net.save_config("runs/run_config.json")
-            # позже:
-            net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
-        """
-        from fast_ml_tools.config import TrainConfig
-        path = self._resolve(path)
-        TrainConfig.from_lazy_net(self).save(path)
-        return path
+    def predict(self,
+                input_dir: PathArg,
+                output_dir: PathArg = './lazy_data/predictions/',
+                **kwargs):
+        """Единый контракт FastModel: алиас ``predict_folder``."""
+        return self.predict_folder(input_dir, output_dir=output_dir, **kwargs)
 
     def fit_with_optuna(
             self,
@@ -531,7 +494,7 @@ class LazyNet:
         """
         if self.trainer is None:
             raise RuntimeError(
-                "Невозможно запустить fit_with_optuna(): не инициализирован Trainer."
+                "Невозможно запустить fit_with_optuna(): не инициализирован Engine."
             )
 
         save_dir = self._resolve(save_dir)
@@ -544,13 +507,14 @@ class LazyNet:
         save_checkpoint_path = os.path.join(trial_dir, 'checkpoint.pth') if use_checkpoints else None
 
         # Обучаем с передачей trial для pruning
-        self.train_logs = self.trainer.fit(
+        result = self.trainer.fit(
             epochs=epochs or self.epochs,
             save_path=save_model_path,
             log_path=save_logs_path,
             save_checkpoint_path=save_checkpoint_path,
             optuna_trial=trial
         )
+        self.train_logs = result["train_logs"]
 
         # --- ИЗВЛЕЧЕНИЕ ЛУЧШЕГО VAL LOSS ---
         best_val_loss = float('inf')
@@ -741,3 +705,8 @@ class LazyNet:
             min_threshold=min_threshold,
             class_idx=class_idx,
         )
+
+
+# Современное имя задачи-сегментации (историческое LazyNet сохранено как alias
+# для обратной совместимости — старый код продолжает работать без изменений)
+SegmentationNet = LazyNet

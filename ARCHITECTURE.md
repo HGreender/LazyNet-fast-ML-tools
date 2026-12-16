@@ -32,19 +32,29 @@ pose, VAE, diffusion, LLM).
 
 ```
 fast_ml_tools/
-├── registry.py        # Registry: реестры моделей/лоссов/задач/аугментаций  [ЕСТЬ]
-├── tasks/             # TaskSpec — описание задачи + builder                 [ЕСТЬ]
+├── registry.py        # Registry + ModelContext: декларативные "module:attr"-фабрики,
+│                      # create(name, ctx), info(), метаданные task/in_channels  [ЯДРО]
+├── engine.py          # Engine — ЕДИНЫЙ генерик-цикл: BatchHandler, callbacks,
+│                      # early stop, checkpoint/resume, AMP, seed, Optuna-прuning   [ЯДРО]
+├── data_module.py     # DataModule — единый контракт загрузки данных (датасеты +
+│                      # лоадеры): SegmentationDataModule / ClassificationDataModule [ЯДРО]
+├── tasks/             # TaskSpec — описание задачи + builder                      [ЯДРО]
 │   ├── base.py
-│   ├── segmentation.py
-│   └── classification.py   # новая задача (ImageFolder + torchvision)        [ЕСТЬ]
-├── api.py             # фасад: train()/load()/predict()/from_config()/...    [ЕСТЬ]
-├── inference.py       # SegmentationPredictor — единый пайплайн инференса    [ЕСТЬ]
-├── config.py          # TrainConfig — сериализуемый конфиг запуска           [ЕСТЬ]
-├── plugins.py         # discover_plugins() — entry points сторонних пакетов  [ЕСТЬ]
-├── lazy/              # LazyNet — реализация задачи segmentation             [ЛЕГАСИ]
-├── ml/                # trainer, datasets, losses, metrics, utils            [ЛЕГАСИ]
-└── ...
+│   ├── segmentation.py    # тонкая обёртка над LazyNet
+│   └── classification.py  # ImageFolder + torchvision, лосс через реестр
+├── api.py             # фасад: train/load/predict/from_config/available/info/register_*
+├── cli.py             # fast-ml: train/predict/list/info (argparse, ленивый импорт)
+├── inference.py       # SegmentationPredictor — единый пайплайн инференса         [ЯДРО]
+├── config.py          # TrainConfig — сериализуемый конфиг запуска                [ЯДРО]
+├── plugins.py         # discover_plugins() — entry points сторонних пакетов       [ЯДРО]
+├── lazy/              # LazyNet (сегментация: Engine + SegmentationDataModule),
+│                      # LazyNetOptuna                                            [ЛЕГАСИ]
+└── ml/                # datasets, losses, metrics, augmentations, utils, models   [ЛЕГАСИ]
 ```
+
+Задача — не God-объект, а композиция: `DataModule → ModelSpec → Engine ← Predictor`,
+связанные `TaskSpec`, поверх тонкая обёртка (`LazyNet` / `ClassificationNet`).
+Новая задача должна укладываться в ~150 строк без правки ядра.
 
 ### Ключевые идеи
 
@@ -136,6 +146,37 @@ fast_ml_tools/
   группа `fast_ml_tools`): сторонние пакеты регистрируют модели/задачи
   автоматически при импорте.
 
+### Фаза 5 — унификация цикла и максимализм фасада (ВЫПОЛНЕНО)
+
+Цель фазы: максимально сблизиться к «кинул папку — получил результат» и
+свести дублирование к нулю.
+
+- **Единый тренировочный цикл.** `ml/trainer/Trainer` **удалён**. Сегментация
+  (`LazyNet`) и классификация (`ClassificationNet`) обучаются на общем
+  `Engine` (`engine.py`). В Engine встроены: `BatchHandler` (генеричность по
+  формату батча: дефолт `(images, targets)`, свой обработчик — для LLM/VAE/
+  diffusion), callbacks (`Callback.on_epoch_end` и др.), early stopping,
+  checkpoint/resume, AMP, seed, логирование и **Optuna-прuning**
+  (`fit(..., optuna_trial=trial)`) + **resume из логов** (`fit(..., resume_from=)`).
+  Публичные сигнатуры `LazyNet.fit` / `fit_with_optuna` сохранены.
+- **Декларативный реестр.** `Registry` научился: строковые фабрики
+  `"module:attr"` с ленивым импортом, метод `create(name, ctx)` с адаптацией
+  контракта (`factory(ctx)` — новый стиль, `factory(classes, activation)` —
+  legacy), `info(name)`, метаданные `task`/`in_channels`/`pretrained`.
+  Встроенные модели/лоссы/аугментации регистрируются декларативно из `api.py`.
+- **Ранняя валидация task↔model.** `fml.train()` отсекает несовместимую модель
+  до обучения (по метаданным `task`), а не на первом forward.
+- **Магия весов.** `fit(auto_save_config=True)` кладёт `run_config.json` рядом
+  с весами; `fml.predict(weights, input, out)` восстанавливает задачу и все
+  параметры запуска из него — `task`/`model` указывать не нужно. Классификация
+  сериализует `classes`/`loss_name`, поэтому predict работает и без исходных данных.
+- **Честный лосс классификации.** `ClassificationNet` больше не хардкодит
+  `CrossEntropyLoss`: `loss_name` резолвится через `LOSS_REGISTRY`
+  (`cross_entropy` зарегистрирован), `build_classification` передаёт `loss`.
+- **CLI `fast-ml`.** `train` / `predict` / `list` / `info` на `argparse`
+  (без новых зависимостей), ленивый импорт тяжёлого стека. Скрипт зарегистрирован
+  в `pyproject.toml`.
+
 ## Обратная совместимость
 
 `LazyNet` и `LazyNetOptuna` полностью рабочи как раньше; реестры и фасад —
@@ -146,3 +187,9 @@ fast_ml_tools/
 `LazyNetOptuna` по умолчанию берёт пространства поиска из тех же реестров.
 Публичные имена `LazyNet`/`LazyNetOptuna` и сигнатуры их методов инференса
 сохранены — старый код продолжает работать без изменений.
+
+**Удалено в фазе 5:** внутренний модуль `ml/trainer/` (класс `Trainer`). Это
+была деталью реализации, а не публичным API: обучение шло через `LazyNet.fit`,
+который теперь использует `Engine`. Optuna-прuning и resume из логов сохранены
+(переехали в `Engine.fit` как `optuna_trial=` / `resume_from=`), поэтому
+`LazyNetOptuna` и сценарии продолжения обучения не затронуты.

@@ -133,15 +133,15 @@ def _check_public_api() -> None:
 # ---------------------------------------------------------------------------
 def _check_submodules() -> None:
     from fast_ml_tools import preprocessing, visualization
-    from fast_ml_tools.ml import models, losses, metrics, datasets, augmentations, utils, trainer
+    from fast_ml_tools.ml import models, losses, metrics, datasets, augmentations, utils
     from fast_ml_tools.logging import EpochsLogger
+    from fast_ml_tools.engine import Engine
     from fast_ml_tools.ml.datasets import (MultiDirsDataset, InferenceDataset,
                                            create_weighted_sampler,
                                            create_train_val_datasets_from_multiple_dirs)
     from fast_ml_tools.ml.utils import (get_device,
                                         preprocess_image_array_for_model,
                                         postprocess_prediction)
-    from fast_ml_tools.ml.trainer import Trainer
 
 
 # ---------------------------------------------------------------------------

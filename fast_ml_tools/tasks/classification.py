@@ -1,27 +1,28 @@
 """Задача классификации изображений по папкам с классами.
 
 Доказательство расширяемости архитектуры: новая задача добавляется своим
-TaskSpec + builder'ом + компактным трейнером, без изменения ядра (LazyNet).
+TaskSpec + builder'ом + компактной спецификацией поверх генерик-движка
+(``fast_ml_tools.engine.Engine``), без изменения ядра.
 
 Формат данных — ImageFolder-подобный: root/<class_name>/*.jpg.
 Модели — из torchvision (подтягивается транзитивно через smp).
+
+Модуль лёгкий: torch/cv2 импортируются внутри методов, поэтому
+``import fast_ml_tools`` не тянет тяжёлый стек на этапе импорта.
 """
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
-import torch
-import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader
-from tqdm import tqdm
-
 from fast_ml_tools.paths import PathArg, resolve_path
-from fast_ml_tools.registry import MODEL_REGISTRY, TASK_REGISTRY
+from fast_ml_tools.protocol import FastModel
+from fast_ml_tools.registry import (LOSS_REGISTRY,
+                                    MODEL_REGISTRY,
+                                    TASK_REGISTRY,
+                                    ModelContext)
 from fast_ml_tools.tasks.base import TaskSpec
+from fast_ml_tools.data_module import ClassificationDataModule
 
 VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
 
@@ -41,15 +42,26 @@ def _torchvision_model(name: str):
 
 
 for _name in ("resnet18", "resnet50", "efficientnet_b0", "mobilenet_v3_small"):
-    MODEL_REGISTRY.register(_name)(_torchvision_model(_name))
+    MODEL_REGISTRY.register(_name, task="classification")(_torchvision_model(_name))
+
+# Лосс классификации — через реестр (единственная точка правды): раньше
+# ClassificationNet хардкодил torch.nn.CrossEntropyLoss(), игнорируя
+# default_loss задачи. Теперь loss_name резолвится здесь же.
+LOSS_REGISTRY.add("cross_entropy", "torch.nn:CrossEntropyLoss",
+                  task="classification")
 
 
 # ---------------------------------------------------------------------------
 # Датасет
 # ---------------------------------------------------------------------------
 
-class ClassDirsDataset(Dataset):
-    """Датасет классификации в формате ImageFolder: root/<class_name>/*.jpg."""
+class ClassDirsDataset:
+    """Датасет классификации в формате ImageFolder: root/<class_name>/*.jpg.
+
+    Не наследуется от ``torch.utils.data.Dataset`` (маркерный базовый класс
+    не нужен: ``DataLoader`` принимает любой объект с ``__len__``/``__getitem__``),
+    чтобы модуль не импортировал torch на этапе импорта.
+    """
 
     def __init__(self, root_dir: PathArg, transform=None):
         self.root_dir = root_dir
@@ -75,6 +87,7 @@ class ClassDirsDataset(Dataset):
         return len(self.samples)
 
     def __getitem__(self, idx: int):
+        import cv2
         path, label = self.samples[idx]
         img_cv = cv2.imread(path)
         if img_cv is None:
@@ -100,77 +113,68 @@ def get_classification_augmentation(phase: str = 'train', size: tuple = (224, 22
     transforms += [A.Normalize(mean=MEAN, std=STD), ToTensorV2()]
     return A.Compose(transforms)
 
-
 # ---------------------------------------------------------------------------
-# Трейнер (компактный, отдельно от сегментационного Trainer)
+# Трейнер: компактная спецификация поверх генерик-движка Engine
 # ---------------------------------------------------------------------------
 
 class ClassificationTrainer:
-    """Минимальный цикл обучения/валидации классификации с early stopping."""
+    """Обучение/валидация классификации поверх ``Engine`` (композиция).
+
+    Цикл, early stopping, чекпоинты и логирование — забота ``Engine``;
+    здесь описано только специфичное: accuracy как доп. статистика батча.
+    Engine импортируется лениво, чтобы модуль оставался лёгким на импорте.
+
+    Публичный API сохранён: конструктор и ``fit(epochs, save_path)``
+    (возвращает best_loss) — как у самостоятельного трейнера до рефакторинга.
+    """
 
     def __init__(self, model, train_loader, val_loader, optimizer, loss_fn,
-                 device, early_stopping_threshold: int = 10, verbose: bool = True):
-        self.model = model.to(device)
-        self.train_loader = train_loader
-        self.val_loader = val_loader
-        self.optimizer = optimizer
-        self.loss_fn = loss_fn
-        self.device = device
-        self.early_stopping_threshold = early_stopping_threshold
-        self.verbose = verbose
-        self.best_loss = float('inf')
+                 device, early_stopping_threshold: int = 10, verbose: bool = True,
+                 seed: int | None = None, amp: bool = False):
+        from fast_ml_tools.engine import Engine
 
-    def _run_epoch(self, loader, train: bool):
-        self.model.train(train)
-        running_loss, correct, total = 0.0, 0, 0
-        ctx = torch.enable_grad() if train else torch.no_grad()
-        with ctx:
-            iterator = tqdm(loader, desc="Train" if train else "Valid") if self.verbose else loader
-            for images, labels in iterator:
-                images = images.to(self.device)
-                labels = labels.to(self.device)
-                if train:
-                    self.optimizer.zero_grad()
-                outputs = self.model(images)
-                loss = self.loss_fn(outputs, labels)
-                if train:
-                    loss.backward()
-                    self.optimizer.step()
-                running_loss += loss.item() * images.size(0)
-                correct += (outputs.argmax(1) == labels).sum().item()
-                total += images.size(0)
-        return running_loss / max(total, 1), correct / max(total, 1)
+        def extra_stats(outputs, targets):
+            return {"acc": (outputs.argmax(1) == targets).float().mean().item()}
+
+        self._engine = Engine(
+            model=model,
+            train_loader=train_loader,
+            val_loader=val_loader,
+            optimizer=optimizer,
+            loss_fn=loss_fn,
+            device=device,
+            early_stopping_threshold=early_stopping_threshold,
+            verbose=verbose,
+            seed=seed,
+            amp=amp,
+            extra_stats_fn=extra_stats,
+        )
 
     def fit(self, epochs: int, save_path: str = './lazy_data/models/best_classifier.pth'):
-        os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
-        counter = 0
-        for epoch in range(epochs):
-            if counter >= self.early_stopping_threshold:
-                break
-            train_loss, train_acc = self._run_epoch(self.train_loader, train=True)
-            val_loss, val_acc = self._run_epoch(self.val_loader, train=False)
-            print(f"Epoch {epoch + 1}/{epochs} | Train: {train_loss:.4f}/{train_acc:.3f} "
-                  f"| Val: {val_loss:.4f}/{val_acc:.3f}")
-            if val_loss < self.best_loss:
-                self.best_loss = val_loss
-                torch.save(self.model.state_dict(), save_path)
-                counter = 0
-            else:
-                counter += 1
-        return self.best_loss
+        """Обучение; возвращает best_loss (совместимость со старым API)."""
+        result = self._engine.fit(epochs=epochs, save_path=save_path)
+        return result["best_loss"]
 
 
 # ---------------------------------------------------------------------------
 # Обёртка с API fit/predict (аналог LazyNet для классификации)
 # ---------------------------------------------------------------------------
 
-class ClassificationNet:
-    """Быстрая классификация: кинул папку с классами — получил модель и инференс."""
+class ClassificationNet(FastModel):
+    """Быстрая классификация: кинул папку с классами — получил модель и инференс.
+
+    Единый контракт всех задач (``FastModel``): ``config``/``save_config()``
+    сериализуют запуск, ``predict()`` — алиас ``predict_folder()``.
+    """
+
+    task = "classification"
 
     def __init__(self,
                  model_name: str = None,
                  model=None,
                  model_path: PathArg = None,
+                 loss_name: str = None,
+                 classes: list = None,
                  train_dir: PathArg = None,
                  val_dir: PathArg = None,
                  image_size: tuple = (224, 224),
@@ -182,35 +186,60 @@ class ClassificationNet:
                  device_id: int = 0,
                  num_workers: int = 0,
                  verbose: bool = True,
-                 base_dir: PathArg = None):
+                 base_dir: PathArg = None,
+                 seed: int | None = None,
+                 amp: bool = False):
+        import torch  # лениво: модуль лёгкий на импорте
         from fast_ml_tools.ml.utils import get_device
+
+        super().__init__(base_dir)
         self.device = get_device(device_id)
         self.verbose = verbose
         self.image_size = image_size
-        # Пути нормализуются: str | Path → Path относительно base_dir
-        self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
         self.model_path = resolve_path(model_path, self.base_dir)
+
+        # Параметры для сериализуемого конфига (config/save_config/from_config)
+        self.model_name = model_name
+        self.loss_name = loss_name or "cross_entropy"
+        self.train_dir = resolve_path(train_dir, self.base_dir)
+        self.val_dir = resolve_path(val_dir, self.base_dir)
         self._epochs = epochs
+        self.batch_size = batch_size
+        self.lr = lr
+        self.weight_decay = weight_decay
+        self.early_stopping_threshold = early_stopping_threshold
+        self.device_id = device_id
+        self.num_workers = num_workers
+        self.seed = seed
 
         self.model = None
-        self.train_loader = None
-        self.val_loader = None
         self.trainer = None
-        self.classes = None
+        # Данные делегированы ClassificationDataModule; classes могут приходить
+        # также из конфига запуска (магический predict без training-данных)
+        self.data = None
+        self._classes_override = None
 
         # Сначала определяем число классов по данным (если заданы), затем
         # создаём модель с правильной финальной головой — иначе при N!=2
         # логиты не совпадут с метками и CrossEntropyLoss упадёт.
         if train_dir:
-            self._build_loaders(resolve_path(train_dir, self.base_dir),
-                                resolve_path(val_dir, self.base_dir),
-                                batch_size, num_workers)
+            self.data = ClassificationDataModule(
+                train_dir=self.train_dir, val_dir=self.val_dir,
+                image_size=image_size, batch_size=batch_size, num_workers=num_workers,
+            )
+        elif classes is not None:
+            # Восстановление без исходных данных (магический predict):
+            # число классов берётся из конфига запуска
+            self._classes_override = list(classes)
 
         if model is not None:
             self.model = model
         elif model_name is not None:
             n_classes = len(self.classes) if self.classes else 2
-            self.model = MODEL_REGISTRY.get(model_name)(classes=n_classes)
+            # Реестр — единственная точка правды; create() адаптируется
+            # к контракту фабрики (ctx — новый стиль, classes — legacy)
+            ctx = ModelContext(n_classes=n_classes)
+            self.model = MODEL_REGISTRY.create(model_name, ctx=ctx, classes=n_classes)
         else:
             raise ValueError("Укажите model_name или готовый объект model")
 
@@ -222,38 +251,83 @@ class ClassificationNet:
         if self.model is not None and self.train_loader:
             self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=lr,
                                                weight_decay=weight_decay)
-            self.loss_fn = nn.CrossEntropyLoss()
+            # Лосс — через реестр (loss_name или дефолт задачи cross_entropy)
+            self.loss_fn = LOSS_REGISTRY.create(self.loss_name)
             self.trainer = ClassificationTrainer(
                 model=self.model, train_loader=self.train_loader, val_loader=self.val_loader,
                 optimizer=self.optimizer, loss_fn=self.loss_fn, device=self.device,
-                early_stopping_threshold=early_stopping_threshold, verbose=verbose)
+                early_stopping_threshold=early_stopping_threshold, verbose=verbose,
+                seed=seed, amp=amp)
+    # -- доступ к данным: делегировано ClassificationDataModule (self.data) --
+    # атрибуты сохранены для обратной совместимости (тесты, внешний код)
 
-    def _build_loaders(self, train_dir, val_dir, batch_size, num_workers):
-        train_tf = get_classification_augmentation('train', self.image_size)
-        val_tf = get_classification_augmentation('valid', self.image_size)
-        train_ds = ClassDirsDataset(train_dir, transform=train_tf)
-        self.classes = train_ds.classes
-        self.val_loader = None
-        if val_dir and os.path.isdir(val_dir):
-            val_ds = ClassDirsDataset(val_dir, transform=val_tf)
-            self.val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False,
-                                         num_workers=num_workers, pin_memory=True)
-        else:
-            # без отдельной валидации — валидируемся на train (упрощённый режим)
-            self.val_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=False,
-                                         num_workers=num_workers, pin_memory=True)
-        self.train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True,
-                                       num_workers=num_workers, pin_memory=True)
+    @property
+    def classes(self):
+        """Список имён классов: из данных (если обучали) или из конфига (магический predict)."""
+        if self.data is not None and self.data.classes is not None:
+            return self.data.classes
+        return self._classes_override
 
-    def fit(self, save_model_path: PathArg = './lazy_data/models/best_classifier.pth'):
+    @property
+    def train_loader(self):
+        return self.data.train_loader if self.data is not None else None
+
+    @property
+    def val_loader(self):
+        return self.data.val_loader if self.data is not None else None
+
+    @property
+    def train_dataset(self):
+        return self.data.train_dataset if self.data is not None else None
+
+    @property
+    def val_dataset(self):
+        return self.data.val_dataset if self.data is not None else None
+
+    def _config_params(self) -> dict[str, Any]:
+        """Сериализуемые параметры запуска (единый контракт FastModel)."""
+        return {
+            "model_name": self.model_name,
+            "loss_name": self.loss_name,
+            "classes": list(self.classes) if self.classes else None,
+            "train_dir": str(self.train_dir) if self.train_dir else None,
+            "val_dir": str(self.val_dir) if self.val_dir else None,
+            "image_size": tuple(self.image_size),
+            "epochs": self._epochs,
+            "batch_size": self.batch_size,
+            "lr": self.lr,
+            "weight_decay": self.weight_decay,
+            "early_stopping_threshold": self.early_stopping_threshold,
+            "device_id": self.device_id,
+            "num_workers": self.num_workers,
+            "seed": self.seed,
+        }
+
+    def fit(self,
+            save_model_path: PathArg = './lazy_data/models/best_classifier.pth',
+            auto_save_config: bool = True):
         if self.trainer is None:
             raise RuntimeError("Невозможно запустить fit(): нет train_dir/модели/лоадера")
         save_model_path = resolve_path(save_model_path, self.base_dir)
         self.trainer.fit(epochs=self._epochs, save_path=save_model_path)
         self.model_path = save_model_path
 
-    def predict_image(self, image_rgb: np.ndarray, top_k: int = 1):
+        # Автосохранение конфига запуска рядом с весами (воспроизводимость)
+        if auto_save_config:
+            try:
+                config_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                                           'run_config.json')
+                # save_model_path уже нормализован относительно base_dir —
+                # пишем напрямую, без повторного resolve (иначе двойная вложенность)
+                self.config.save(config_path)
+            except Exception as e:  # noqa: BLE001 — конфиг не роняет обучение
+                if self.verbose:
+                    print(f"Не удалось сохранить конфиг запуска: {e}")
+    def predict_image(self, image_rgb, top_k: int = 1):
         """[(class_name, prob), ...] для одного RGB-изображения."""
+        import numpy as np
+        import torch
+
         self.model.eval()
         tf = get_classification_augmentation('valid', self.image_size)
         tensor = tf(image=image_rgb)['image'].unsqueeze(0).to(self.device)
@@ -262,9 +336,19 @@ class ClassificationNet:
         top_idx = np.argsort(probs)[::-1][:top_k]
         return [(self.classes[i] if self.classes else str(i), float(probs[i])) for i in top_idx]
 
-    def predict_folder(self, input_dir: PathArg, output_dir: PathArg = './lazy_data/class_predictions/'):
+    def predict(self, input_dir: PathArg,
+                output_dir: PathArg = './lazy_data/class_predictions/'):
+        """Единый контракт FastModel: алиас ``predict_folder``."""
+        return self.predict_folder(input_dir, output_dir=output_dir)
+
+    def predict_folder(self, input_dir: PathArg,
+                       output_dir: PathArg = './lazy_data/class_predictions/'):
         """Пакетный предикт папки; сохраняет CSV с классами и вероятностями."""
         import csv
+
+        import cv2
+        from tqdm import tqdm
+
         input_dir = resolve_path(input_dir, self.base_dir)
         output_dir = resolve_path(output_dir, self.base_dir)
         os.makedirs(output_dir, exist_ok=True)
@@ -288,8 +372,12 @@ class ClassificationNet:
 
 
 def build_classification(model: str | None = None, loss: str | None = None, **kwargs: Any):
-    """Builder задачи классификации для фасада fml.train(task='classification', ...)."""
-    return ClassificationNet(model_name=model, **kwargs)
+    """Builder задачи классификации для фасада fml.train(task='classification', ...).
+
+    ``loss`` теперь честно доходит до модели: раньше он игнорировался, а
+    ClassificationNet хардкодил CrossEntropyLoss.
+    """
+    return ClassificationNet(model_name=model, loss_name=loss, **kwargs)
 
 
 CLASSIFICATION_TASK = TaskSpec(

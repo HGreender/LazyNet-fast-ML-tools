@@ -1,11 +1,17 @@
 """Публичный фасад библиотеки: «кинул папки — выбрал задачу и модель — получил результат».
 
-Здесь же происходит регистрация встроенных моделей, лоссов и аугментаций
+Здесь происходит регистрация встроенных моделей, лоссов и аугментаций
 в реестрах, поэтому реестры — единственный источник правды для
-`available()` и `fml.train(model=...)`.
+``available()`` и ``fml.train(model=...)``.
+
+Модуль лёгкий: встроенные фабрики регистрируются ленивыми обёртками и
+импортируют torch/smp/albumentations только при первом создании объекта —
+``import fast_ml_tools`` не тянет тяжёлый стек.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from fast_ml_tools.registry import (
@@ -15,57 +21,46 @@ from fast_ml_tools.registry import (
     TASK_REGISTRY,
     Registry,
 )
-from fast_ml_tools.paths import PathArg
+from fast_ml_tools.data.detectors import register_detector  # noqa: F401 (публичный re-export)
+from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.tasks import TaskSpec  # noqa: F401 (публичный re-export)
 import fast_ml_tools.tasks.segmentation  # noqa: F401 (регистрация задачи segmentation)
 
-# --- Встроенные модели ---------------------------------------------------------
-from fast_ml_tools.ml.models import (
-    efficientnetb4_unet,
-    efficientnetb4_unet_1_channel,
-    efficientnetb4_unetpp,
-    efficientnetb4_unetpp_1_channel,
-)
-from fast_ml_tools.ml.losses import (
-    DiceBCELoss,
-    DiceFocalLoss,
-    FocalLoss,
-    IoUFocalLoss,
-    LovaszBCELoss,
-)
-from fast_ml_tools.ml.augmentations import (
-    get_grayscale_imagenet_augmentation,
-    get_imagenet_encoder_augmentation,
-    get_lungs_imagenet_encoder_augmentation,
-    get_manga_panel_bubble_augmentation,
-)
+
+# --- Встроенные сущности: декларативная регистрация ----------------------------
+# Фабрика — ленивая строка "module:attr" (импортируется при первом создании),
+# метаданные (task, in_channels, pretrained) — для фильтрации по задаче,
+# ранней валидации task↔model и справки info(). import fast_ml_tools не тянет
+# тяжёлый стек: на этапе импорта хранятся только строки.
 
 _BUILTIN_MODELS = {
-    "efficientnetb4_unet": efficientnetb4_unet,
-    "efficientnetb4_unet_1ch": efficientnetb4_unet_1_channel,
-    "efficientnetb4_unet++": efficientnetb4_unetpp,
-    "efficientnetb4_unet++_1ch": efficientnetb4_unetpp_1_channel,
+    # name: ("module:attr", in_channels)
+    "efficientnetb4_unet": ("fast_ml_tools.ml.models:efficientnetb4_unet", 3),
+    "efficientnetb4_unet_1ch": ("fast_ml_tools.ml.models:efficientnetb4_unet_1_channel", 1),
+    "efficientnetb4_unet++": ("fast_ml_tools.ml.models:efficientnetb4_unetpp", 3),
+    "efficientnetb4_unet++_1ch": ("fast_ml_tools.ml.models:efficientnetb4_unetpp_1_channel", 1),
 }
 _BUILTIN_LOSSES = {
-    "focal": FocalLoss,
-    "dice_bce": DiceBCELoss,
-    "dice_focal": DiceFocalLoss,
-    "iou_focal": IoUFocalLoss,
-    "lovasz_bce": LovaszBCELoss,
+    "focal": "fast_ml_tools.ml.losses:FocalLoss",
+    "dice_bce": "fast_ml_tools.ml.losses:DiceBCELoss",
+    "dice_focal": "fast_ml_tools.ml.losses:DiceFocalLoss",
+    "iou_focal": "fast_ml_tools.ml.losses:IoUFocalLoss",
+    "lovasz_bce": "fast_ml_tools.ml.losses:LovaszBCELoss",
 }
 _BUILTIN_AUGMENTATIONS = {
-    "imagenet_encoder": get_imagenet_encoder_augmentation,
-    "lungs_imagenet_encoder": get_lungs_imagenet_encoder_augmentation,
-    "grayscale_imagenet": get_grayscale_imagenet_augmentation,
-    "manga_panel_bubble": get_manga_panel_bubble_augmentation,
+    "imagenet_encoder": "fast_ml_tools.ml.augmentations:get_imagenet_encoder_augmentation",
+    "lungs_imagenet_encoder": "fast_ml_tools.ml.augmentations:get_lungs_imagenet_encoder_augmentation",
+    "grayscale_imagenet": "fast_ml_tools.ml.augmentations:get_grayscale_imagenet_augmentation",
+    "manga_panel_bubble": "fast_ml_tools.ml.augmentations:get_manga_panel_bubble_augmentation",
 }
 
-for _name, _factory in _BUILTIN_MODELS.items():
-    MODEL_REGISTRY.register(_name)(_factory)
+for _name, (_factory, _in_ch) in _BUILTIN_MODELS.items():
+    MODEL_REGISTRY.add(_name, _factory, task="segmentation",
+                       in_channels=_in_ch, pretrained="imagenet")
 for _name, _factory in _BUILTIN_LOSSES.items():
-    LOSS_REGISTRY.register(_name)(_factory)
+    LOSS_REGISTRY.add(_name, _factory, task="segmentation")
 for _name, _factory in _BUILTIN_AUGMENTATIONS.items():
-    AUGMENTATION_REGISTRY.register(_name)(_factory)
+    AUGMENTATION_REGISTRY.add(_name, _factory, task="segmentation")
 
 _REGISTRIES: dict[str, Registry] = {
     "model": MODEL_REGISTRY,
@@ -75,33 +70,68 @@ _REGISTRIES: dict[str, Registry] = {
 }
 # --- Декораторы регистрации (точка расширения) ---------------------------------
 
-def register_model(name: str | None = None, *, aliases: list[str] | None = None):
-    """Регистрирует фабрику модели: ``@register_model("my_vit_unet")``."""
-    return MODEL_REGISTRY.register(name, aliases=aliases)
+def register_model(name: str | None = None, *, aliases: list[str] | None = None,
+                   factory: Any = None, **metadata: Any):
+    """Регистрирует фабрику модели: ``@register_model("my_vit_unet", task="segmentation")``.
+
+    Фабрика может быть callable (новый контракт ``factory(ctx)`` или legacy
+    ``factory(classes, activation)`` — адаптируется по сигнатуре) либо строкой
+    ``"module:attr"`` (декларативная регистрация с ленивым импортом).
+    Метаданные (``task``, ``in_channels``, ``pretrained`` и др.) используются
+    для фильтрации по задаче, ранней валидации и справки ``info()``.
+
+    Два способа вызова:
+      * декоратор: ``@register_model("name", task=...)`` над factory;
+      * императивно: ``register_model("name", factory="module:attr", task=...)``.
+    """
+    decorator = MODEL_REGISTRY.register(name, aliases=aliases, **metadata)
+    if factory is not None:
+        return decorator(factory)
+    return decorator
 
 
-def register_loss(name: str | None = None, *, aliases: list[str] | None = None):
-    """Регистрирует класс лосса: ``@register_loss("my_loss")``."""
-    return LOSS_REGISTRY.register(name, aliases=aliases)
+def register_loss(name: str | None = None, *, aliases: list[str] | None = None, **metadata: Any):
+    """Регистрирует класс лосса: ``@register_loss("my_loss", task="segmentation")``."""
+    return LOSS_REGISTRY.register(name, aliases=aliases, **metadata)
 
 
-def register_task(name: str | None = None, *, aliases: list[str] | None = None):
+def register_task(name: str | None = None, *, aliases: list[str] | None = None, **metadata: Any):
     """Регистрирует TaskSpec: ``@register_task("pose")(TaskSpec(...))``."""
-    return TASK_REGISTRY.register(name, aliases=aliases)
+    return TASK_REGISTRY.register(name, aliases=aliases, **metadata)
 
 
-def register_augmentation(name: str | None = None, *, aliases: list[str] | None = None):
+def register_augmentation(name: str | None = None, *, aliases: list[str] | None = None, **metadata: Any):
     """Регистрирует фабрику аугментаций: ``@register_augmentation("my_aug")``."""
-    return AUGMENTATION_REGISTRY.register(name, aliases=aliases)
+    return AUGMENTATION_REGISTRY.register(name, aliases=aliases, **metadata)
 
 
 # --- Основные функции фасада ----------------------------------------------------
 
-def available(kind: str = "model") -> list[str]:
-    """Список доступных сущностей: kind ∈ {model, loss, task, augmentation}."""
+def available(kind: str = "model", task: str | None = None) -> list[str]:
+    """Список доступных сущностей: kind ∈ {model, loss, task, augmentation}.
+
+    При заданной ``task`` — только сущности, совместимые с задачей
+    (записи реестра с метаданными ``task``; кастомные без метаданных
+    видны всегда)::
+
+        fml.available("model", task="classification")
+    """
     if kind not in _REGISTRIES:
         raise KeyError(f"Неизвестный kind: '{kind}'. Доступны: {sorted(_REGISTRIES)}")
-    return _REGISTRIES[kind].available()
+    return _REGISTRIES[kind].available(task=task)
+
+
+def info(name: str, kind: str = "model") -> dict:
+    """Справка о записи реестра: имя, задача, фабрика и все метаданные.
+
+        fml.info("efficientnetb4_unet")            # {'name': ..., 'task': 'segmentation', 'in_channels': 3, ...}
+        fml.info("resnet18", kind="model")
+
+    Полезно для отладки и для ``fast-ml info <name>`` в CLI.
+    """
+    if kind not in _REGISTRIES:
+        raise KeyError(f"Неизвестный kind: '{kind}'. Доступны: {sorted(_REGISTRIES)}")
+    return _REGISTRIES[kind].info(name)
 
 
 def train(task: str | None = None,
@@ -109,8 +139,16 @@ def train(task: str | None = None,
           loss: str | None = None,
           config: Any = None,
           base_dir: PathArg = None,
+          data: PathArg = None,
+          name: str | None = None,
           **overrides: Any):
     """Создаёт готовую к обучению модель: выбрал задачу и модель — передал данные.
+
+    «Кинул папку»: вместо явного указания задачи и папок можно передать
+    путь к папке с данными — библиотека сама определит формат и задачу::
+
+        net = fml.train("data/")        # ImageFolder или img+mask — по структуре
+        net.fit()
 
     Все пути (папки с данными, веса) принимаются как ``str``, так и
     ``pathlib.Path``. Относительные пути резолвятся относительно ``base_dir``
@@ -126,7 +164,8 @@ def train(task: str | None = None,
 
     Args:
         task: имя задачи из ``available("task")``; по умолчанию — дефолт задачи
-            или "segmentation".
+            или "segmentation". Может быть путём к папке с данными (тогда
+            задача определяется автоматически).
         model: имя модели из ``available("model")`` или готовый nn.Module;
             по умолчанию берётся дефолт задачи.
         loss: имя лосса из ``available("loss")`` или класс nn.Module;
@@ -134,11 +173,15 @@ def train(task: str | None = None,
         config: ``TrainConfig`` — его параметры служат значениями по умолчанию;
             явные аргументы и **overrides имеют над ними приоритет (воспроизводимость).
         base_dir: базовая папка для относительных путей (данные, веса, артефакты).
+        data: папка с данными для автоопределения формата (эквивалент
+            ``task=<путь>``, если task не является именем зарегистрированной задачи).
+        name: имя запуска — артефакты собираются в ``runs/<name>/`` (если
+            ``base_dir`` не задан явно).
         **overrides: остальные параметры задачи (папки с данными, размер
             изображения, тайлинг, эпохи и т.д.) — передаются builder'у задачи.
 
     Returns:
-        Объект с API ``fit()`` / ``predict_*()`` (для segmentation — LazyNet).
+        Объект с API ``fit()`` / ``predict_*()`` (наследник ``FastModel``).
     """
     if config is not None:
         # TrainConfig: параметры — значения по умолчанию; явные аргументы и
@@ -152,20 +195,73 @@ def train(task: str | None = None,
             params["image_size"] = tuple(params["image_size"])
         overrides = {**params, **overrides}
 
+    # Run: имя запуска собирает артефакты в runs/<name>/ (веса, run_config.json,
+    # логи) — явный base_dir приоритетнее
+    if name is not None and base_dir is None:
+        base_dir = os.path.join("runs", name)
+
+    # «Кинул папку»: task или data — путь к существующей папке с данными
+    data_dir = _resolve_data_dir(task, data, base_dir)
+    if data_dir is not None:
+        from fast_ml_tools.data import detect_data
+        spec = detect_data(data_dir)
+        if task is None or task not in TASK_REGISTRY:
+            task = spec.task
+        # явные аргументы пользователя приоритетнее автоопределения
+        overrides = {**spec.params, **overrides}
+
     task = task or "segmentation"
+
+    # Ранняя валидация: если метаданные модели указывают другую задачу —
+    # ошибка до обучения, а не непонятный падение на первом forward
+    _validate_model_task(model, task)
+
     spec = TASK_REGISTRY.get(task)
     if spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
     # Валидация имён модели/лосса — ответственность builder'а задачи:
     # для segmentation их выполнит LazyNet через реестры.
+    # Приоритет: дефолты задачи < config/autodetect < явные overrides
     kwargs = dict(model=model or spec.default_model,
-                  loss=loss or spec.default_loss,
-                  **overrides)
+                  loss=loss or spec.default_loss)
+    kwargs.update(spec.defaults)
+    kwargs.update(overrides)
     # base_dir передаём только если задан — кастомные builder'ы со строгими
     # сигнатурами не ломаются
     if base_dir is not None:
         kwargs["base_dir"] = base_dir
     return spec.builder(**kwargs)
+
+
+def _resolve_data_dir(task: str | None,
+                      data: PathArg | None,
+                      base_dir: PathArg | None):
+    """Путь к папке данных для автоопределения, либо ``None``.
+
+    ``data`` приоритетнее ``task``; ``task`` трактуется как путь, только
+    если это не имя зарегистрированной задачи и папка существует.
+    """
+    if data is not None:
+        return resolve_path(data, base_dir)
+    if (task is not None and task not in TASK_REGISTRY
+            and os.path.isdir(os.fspath(task))):
+        return resolve_path(task, base_dir)
+    return None
+
+
+def _validate_model_task(model: Any, task: str) -> None:
+    """Ранняя ошибка, если метаданные модели несовместимы с задачей.
+
+    Кастомные модели без метаданных ``task`` пропускаются (видны всегда).
+    """
+    if not isinstance(model, str) or model not in MODEL_REGISTRY:
+        return
+    model_task = MODEL_REGISTRY.get_metadata(model).get("task")
+    if model_task is not None and model_task != task:
+        raise ValueError(
+            f"Модель '{model}' предназначена для задачи '{model_task}', "
+            f"но запрошена задача '{task}'. "
+            f"Модели, доступные для '{task}': {available('model', task=task)}")
 
 
 def load(task: str = "segmentation",
@@ -195,43 +291,83 @@ def load(task: str = "segmentation",
     return spec.builder(**kwargs)
 
 
+# Ключи тренировочных данных, не нужные для инференса (при магическом predict
+# папки с данными не требуются — число классов берётся из конфига)
+_TRAIN_DATA_KEYS = ("train_img_dirs", "train_mask_dirs", "val_img_dirs",
+                    "val_mask_dirs", "train_dir", "val_dir")
+
+
+def _restore_run(cfg, model_path: PathArg | None = None, **overrides):
+    """Восстанавливает объект запуска из ``TrainConfig`` без тренировочных данных.
+
+    В отличие от ``cfg.build()`` (полное восстановление для обучения), здесь
+    папки с данными исключаются — достаточно для инференса. Параметры модели
+    (model_name, loss_name, classes, tile_size, image_size и т.д.) берутся из
+    конфига, поэтому архитектура и preprocessing восстанавливаются точно.
+    """
+    params = {k: v for k, v in cfg.params.items() if k not in _TRAIN_DATA_KEYS}
+    if isinstance(params.get("image_size"), list):
+        params["image_size"] = tuple(params["image_size"])
+    params.update(overrides)
+    model = params.pop("model_name", None)
+    loss = params.pop("loss_name", None)
+    if model_path is not None:
+        params["model_path"] = model_path
+    return train(task=cfg.task, model=model, loss=loss, **params)
+
+
 def predict(weights: PathArg,
             input_dir: PathArg,
             output_dir: PathArg = "./lazy_data/predictions/",
-            task: str = "segmentation",
+            task: str | None = None,
             model: str | None = None,
             base_dir: PathArg = None,
             predict_kwargs: dict | None = None,
             **overrides: Any):
-    """Одна строка от весов до результатов: load() + predict_folder().
+    """Одна строка от весов до результатов — задача и архитектура восстанавливаются сами.
 
-    Пути принимаются как ``str``, так и ``Path``; относительные пути
-    резолвятся относительно ``base_dir`` внутри библиотеки.
+    «Магия весов»: если рядом с весами лежит ``run_config.json`` (его пишет
+    ``fit(auto_save_config=True)``), задача и все параметры запуска берутся
+    оттуда — ``task``/``model`` указывать не нужно::
+
+        fml.predict("runs/latest/best.pth", "new_images/", "out/")
+
+    Если конфига нет — используются явные ``task`` (по умолчанию
+    "segmentation") и ``model``. Пути принимаются как ``str``, так и ``Path``;
+    относительные пути резолвятся относительно ``base_dir``.
 
     Args:
         weights: путь к .pth с весами.
         input_dir: папка с изображениями.
-        output_dir: папка для результатов (masks/, overlays/, concat/).
-        task: имя задачи.
-        model: имя архитектуры или nn.Module.
+        output_dir: папка для результатов (masks/, overlays/, concat/ или CSV).
+        task: имя задачи; ``None`` — попробовать восстановить из run_config.json.
+        model: имя архитектуры или nn.Module (когда конфига нет).
         base_dir: базовая папка для относительных путей.
-        predict_kwargs: аргументы, передаваемые в ``predict_folder``
-            (threshold, save_masks, batch_size и т.д.).
+        predict_kwargs: аргументы для ``predict_folder`` (threshold, batch_size и т.д.).
         **overrides: параметры инициализации модели (tile_size и т.д.).
-
-    Пример::
-
-        # без base_dir — любой str или Path
-        fml.predict("best_model.pth", "new_images/", "out/")
-
-        # с base_dir — относительные пути внутри OUT_DIR
-        fml.predict(weights="models/best_model.pth",
-                    input_dir="new_images",
-                    output_dir="predictions",
-                    base_dir=OUT_DIR)
     """
-    net = load(task=task, weights=weights, model=model,
-               base_dir=base_dir, **overrides)
+    weights = resolve_path(weights, base_dir)
+    config_path = weights.parent / "run_config.json"
+
+    if task is None and config_path.exists():
+        # Магия весов: восстанавливаем запуск из run_config.json рядом с весами
+        from fast_ml_tools.config import TrainConfig
+        cfg = TrainConfig.load(config_path)
+        net = _restore_run(cfg, model_path=weights, **overrides)
+    else:
+        net = load(task=task or "segmentation", weights=weights, model=model,
+                   base_dir=base_dir, **overrides)
+
+    # Канон контракта FastModel: predict(); predict_folder — совместимый
+    # алиас для объектов, у которых predict не переопределён наследником
+    defines_predict = any(
+        "predict" in klass.__dict__
+        for klass in type(net).__mro__
+        if klass.__name__ != "FastModel"
+    )
+    if defines_predict:
+        return net.predict(input_dir, output_dir=output_dir,
+                           **(predict_kwargs or {}))
     return net.predict_folder(input_dir, output_dir=output_dir,
                               **(predict_kwargs or {}))
 
@@ -245,3 +381,54 @@ def from_config(config_path: PathArg, **overrides: Any):
     """
     from fast_ml_tools.config import TrainConfig
     return TrainConfig.load(config_path).build(**overrides)
+
+
+def run(data: PathArg,
+        task: str | None = None,
+        model: str | None = None,
+        loss: str | None = None,
+        name: str | None = None,
+        test_dir: PathArg | None = None,
+        base_dir: PathArg = None,
+        fit_kwargs: dict | None = None,
+        predict_kwargs: dict | None = None,
+        **overrides: Any):
+    """Одна строка «кинул папку и ушёл»: train → fit → (опционально) predict.
+
+    Финальная точка принципа «минимум кода»: пользователь видит результат,
+    а не объект. ``name`` собирает артефакты в ``runs/<name>/`` (веса,
+    ``run_config.json``, логи); ``test_dir`` — папка для немедленного
+    инференса после обучения (результаты сохраняются по задаче:
+    masks/overlays/concat для сегментации, CSV — для классификации).
+
+    Пример::
+
+        result = fml.run("data/", name="exp1", test_dir="test/")
+        # {'model_path': ..., 'config_path': ..., 'predictions': ...}
+
+    Args:
+        data: папка с данными (формат и задача определяются автоматически).
+        task / model / loss: явный выбор задачи/модели/лосса (по умолчанию —
+            автоопределение и дефолты задачи).
+        name: имя запуска (артефакты в ``runs/<name>/``).
+        test_dir: папка для инференса после обучения (``None`` — пропустить).
+        base_dir: базовая папка (приоритетнее ``name``).
+        fit_kwargs: аргументы ``fit()`` (пути сохранения весов/логов и т.п.).
+        predict_kwargs: аргументы ``predict()`` (output_dir, threshold и т.п.).
+        **overrides: остальные параметры задачи (epochs, batch_size, ...).
+
+    Returns:
+        Словарь путей артефактов: ``model_path``, ``config_path``,
+        ``predictions`` (если задан ``test_dir``).
+    """
+    net = train(data=data, task=task, model=model, loss=loss,
+                name=name, base_dir=base_dir, **overrides)
+    net.fit(**(fit_kwargs or {}))
+
+    result: dict[str, Any] = {"model_path": getattr(net, "model_path", None)}
+    if result["model_path"] is not None:
+        config_path = Path(os.fspath(result["model_path"])).parent / "run_config.json"
+        result["config_path"] = str(config_path) if config_path.exists() else None
+    if test_dir is not None:
+        result["predictions"] = net.predict(test_dir, **(predict_kwargs or {}))
+    return result

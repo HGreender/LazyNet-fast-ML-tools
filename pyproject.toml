@@ -13,26 +13,22 @@ authors = [
     {name = "Your Name", email = "your.email@example.com"}
 ]
 
-# Базовые зависимости: всё, что импортируется при `import fast_ml_tools`.
-# Без этих пакетов пакет не работает, поэтому они не являются опциональными.
-# (torchvision, timm, plotly и пр. подтягиваются транзитивно через smp/optuna)
+# Базовые зависимости — только то, что нужно для `import fast_ml_tools`
+# и реестров/фасада (лёгкое ядро). Тяжёлый стек (torch, cv2, smp, ...)
+# доустанавливается extras'ами под конкретную задачу:
+#   pip install fast-ml-tools[seg]      — сегментация
+#   pip install fast-ml-tools[classify] — классификация
+#   pip install fast-ml-tools[all]      — всё
 dependencies = [
     "numpy>=1.26.4",
-    "torch>=2.5.0",
     "tqdm>=4.67.0",
-    "opencv-python-headless>=4.10.0",
-    "pillow>=10.0.0",
-    "matplotlib>=3.9.0",
-    "albumentations>=2.0.0",
-    "segmentation-models-pytorch>=0.4.0",
-    "torchmetrics>=1.9.0",
-    "optuna>=3.6.0",
-    # Требуется для mAP-метрик (torchmetrics.detection.MeanAveragePrecision)
-    "pycocotools>=2.0.8",
 ]
 
-# Консольная команда для smoke-проверки установки (fast_ml_tools/check.py)
+# Консольные команды:
+#   fast-ml       — «кинул папку — получил результат» (train/predict/list/info)
+#   fast-ml-check — smoke-проверка установки (fast_ml_tools/check.py)
 [project.scripts]
+fast-ml = "fast_ml_tools.cli:main"
 fast-ml-check = "fast_ml_tools.check:main"
 
 [tool.hatch.version]
@@ -54,17 +50,25 @@ dev = [
 ]
 
 # Task-specific extras: группируют зависимости под конкретную задачу.
-# Базовые зависимости пока содержат всё (обратная совместимость);
-# в будущих версиях база будет урезана, а эти extras станут способом
-# доустановки нужного стека без полного `all`.
+# Каждый extras содержит полный стек для своей задачи (включая torch),
+# так как базовая установка намеренно лёгкая (numpy+tqdm).
 seg = [
+    "torch>=2.5.0",
+    "opencv-python-headless>=4.10.0",
+    "pillow>=10.0.0",
+    "matplotlib>=3.9.0",
+    "albumentations>=2.0.0",
     "segmentation-models-pytorch>=0.4.0",
     "torchmetrics>=1.9.0",
+    # Требуется для mAP-метрик (torchmetrics.detection.MeanAveragePrecision)
     "pycocotools>=2.0.8",
 ]
 classify = [
+    "torch>=2.5.0",
     "torchvision",
     "albumentations>=2.0.0",
+    "opencv-python-headless>=4.10.0",
+    "pillow>=10.0.0",
 ]
 tune = [
     "optuna>=3.6.0",
