@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies (seg + classify + tune + dev)
+        run: uv sync --extra seg --extra classify --extra tune --group dev
+
+      - name: Lint (ruff)
+        run: uv run ruff check fast_ml_tools tests
+
+      - name: Tests (pytest)
+        run: uv run pytest -q

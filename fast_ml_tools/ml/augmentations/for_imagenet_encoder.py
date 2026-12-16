@@ -1,5 +1,5 @@
-import cv2
 import albumentations as A
+import cv2
 from albumentations.pytorch import ToTensorV2
 
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
@@ -11,9 +11,9 @@ def get_manga_panel_bubble_augmentation(phase='train', size=(512, 512)):
     Аугментации для сегментации панелей и пузырей в манге.
     Автоматически конвертирует цветные изображения в Grayscale.
     """
-    MEAN_GRAY = 0.485 
+    MEAN_GRAY = 0.485
     STD_GRAY = 0.229
-    
+
     if phase == 'train':
         return A.Compose([
             A.ToGray(num_output_channels=1, p=1.0),
@@ -50,16 +50,17 @@ def get_manga_panel_bubble_augmentation(phase='train', size=(512, 512)):
 
 def get_grayscale_imagenet_augmentation(phase='train', size=(512, 512)):
     """
-    Grayscale-пайплайн для 1-канальных моделей: RGB-вход -> ToGray -> аугментации -> Normalize (1 канал) -> тензор.
+    Grayscale-пайплайн для 1-канальных моделей: RGB -> ToGray -> аугментации
+    -> Normalize (1 канал) -> тензор.
 
     ToGray встроен в пайплайн, поэтому его можно применять напрямую к RGB-выходу
     датасета (MultiDirsDataset всегда отдаёт RGB). Для моделей с 1-канальным
     входом (efficientnet*_unet_1ch) LazyNet выбирает этот пайплайн автоматически.
     """
     # Используем mean/std только для первого канала ImageNet или средние значения
-    MEAN_GRAY = 0.485 
+    MEAN_GRAY = 0.485
     STD_GRAY = 0.229
-    
+
     if phase == 'train':
         return A.Compose([
             A.ToGray(num_output_channels=1, p=1.0),
@@ -130,11 +131,11 @@ def get_lungs_imagenet_encoder_augmentation(
     """Агрессивные аугментации, важные для медицинских снимков лёгких"""
     # Параметры кропа задаются как доля от целевого размера size
     # (исходные пропорции 350/512 и 500/512 для size=(512, 512))
-    crop_height = int(round(size[0] * 350 / 512))
-    crop_width = int(round(size[1] * 350 / 512))
+    crop_height = round(size[0] * 350 / 512)
+    crop_width = round(size[1] * 350 / 512)
     min_max_crop_height = (
-        int(round(size[0] * 350 / 512)),
-        int(round(size[0] * 500 / 512)),
+        round(size[0] * 350 / 512),
+        round(size[0] * 500 / 512),
     )
 
     if phase == 'train':

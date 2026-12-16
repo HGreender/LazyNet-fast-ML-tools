@@ -4,11 +4,13 @@ import random
 import cv2
 import numpy as np
 import torch
-from torch.utils.data import Dataset, WeightedRandomSampler, Sampler
+from torch.utils.data import Dataset, Sampler, WeightedRandomSampler
 
-from fast_ml_tools.ml.utils.tiling import (compute_tile_starts,
-                                           crop_tile_padded,
-                                           resolve_stride)
+from fast_ml_tools.ml.utils.tiling import (
+    compute_tile_starts,
+    crop_tile_padded,
+    resolve_stride,
+)
 
 
 def _image_size(path: str) -> tuple[int, int]:
@@ -80,8 +82,10 @@ def _build_random_crops(samples, tile_size, crops_per_page, seed, epoch,
             if boxes and rng.random() < positive_crop_prob:
                 cy, cx = boxes[int(rng.integers(len(boxes)))]
                 jitter = tile_size // 4
-                y0 = int(np.clip(cy - tile_size // 2 + int(rng.integers(-jitter, jitter + 1)), 0, max(0, h - 1)))
-                x0 = int(np.clip(cx - tile_size // 2 + int(rng.integers(-jitter, jitter + 1)), 0, max(0, w - 1)))
+                jitter_y = int(rng.integers(-jitter, jitter + 1))
+                jitter_x = int(rng.integers(-jitter, jitter + 1))
+                y0 = int(np.clip(cy - tile_size // 2 + jitter_y, 0, max(0, h - 1)))
+                x0 = int(np.clip(cx - tile_size // 2 + jitter_x, 0, max(0, w - 1)))
             else:
                 y0 = int(rng.integers(0, max(1, h)))
                 x0 = int(rng.integers(0, max(1, w)))
@@ -155,12 +159,12 @@ class InferenceDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict:
         path = self.file_paths[idx]
-        
+
         # Чтение изображения
         img_cv = cv2.imread(path)
-        
+
         if img_cv is None:
-            # Возвращаем словарь с флагом ошибки, чтобы DataLoader не упал, 
+            # Возвращаем словарь с флагом ошибки, чтобы DataLoader не упал,
             # а мы могли пропустить этот файл в цикле обработки
             return {
                 'valid': False,
@@ -169,11 +173,11 @@ class InferenceDataset(Dataset):
                 'image_rgb': None,
                 'original_size': None
             }
-        
+
         # Конвертация BGR -> RGB
         img_rgb = cv2.cvtColor(img_cv, cv2.COLOR_BGR2RGB)
         h, w = img_rgb.shape[:2]
-        
+
         return {
             'valid': True,
             'path': path,
@@ -230,7 +234,7 @@ class MultiDirsDataset(Dataset):
         self.samples = []  # Список кортежей (img_path, mask_path)
 
         # Собираем все валидные пары из всех папок
-        for img_dir, mask_dir in zip(img_dirs, mask_dirs):
+        for img_dir, mask_dir in zip(img_dirs, mask_dirs, strict=False):
             if not os.path.exists(img_dir):
                 print(f"Предупреждение: Папка {img_dir} не существует, пропускаем")
                 continue
@@ -426,7 +430,7 @@ def create_weighted_sampler(dataset: MultiDirsDatasetFromSamples,
     negative_count = 0
 
     tile_counts = getattr(dataset, 'tile_counts', None)
-    for pair_idx, (img_path, mask_path) in enumerate(dataset.samples):
+    for pair_idx, (_img_path, mask_path) in enumerate(dataset.samples):
         mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
         if mask is not None:
             num_pixels = np.sum(mask > 127)
@@ -500,7 +504,7 @@ def create_train_val_datasets_from_multiple_dirs(
 
     valid_extensions = ('.jpg', '.jpeg', '.png', '.bmp', '.tif')
 
-    for img_dir, mask_dir in zip(img_dirs, mask_dirs):
+    for img_dir, mask_dir in zip(img_dirs, mask_dirs, strict=False):
         if not os.path.exists(img_dir):
             print(f"Предупреждение: Папка {img_dir} не существует, пропускаем")
             continue
@@ -570,8 +574,9 @@ def create_train_val_datasets_from_multiple_dirs(
         random.shuffle(train_samples)
         random.shuffle(val_samples)
 
-        print(f"После стратификации:")
-        print(f"  Train: {len(train_samples)} (positive: {len(train_positive)}, negative: {len(train_negative)})")
+        print("После стратификации:")
+        print(f"  Train: {len(train_samples)} (positive: {len(train_positive)}, "
+              f"negative: {len(train_negative)})")
         print(f"  Val: {len(val_samples)} (positive: {len(val_positive)}, negative: {len(val_negative)})")
 
     else:

@@ -2,8 +2,6 @@
 import subprocess
 import sys
 
-import pytest
-
 
 def test_import_package_without_torch_stack():
     """Подпроцесс: после import fast_ml_tools torch/cv2/albumentations не импортированы."""

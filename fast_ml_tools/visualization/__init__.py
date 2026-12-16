@@ -1,8 +1,6 @@
-from .images import show_segmentation
-from .images import show_n_augmentations
-from .images import create_overlay_cv2
-from .plots import plot_epochs_data
 from .concats import merge_concatenations_by_name
+from .images import create_overlay_cv2, show_n_augmentations, show_segmentation
+from .plots import plot_epochs_data
 
 __all__ = [
     "create_overlay_cv2",

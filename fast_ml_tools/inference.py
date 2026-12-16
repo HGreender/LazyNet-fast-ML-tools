@@ -18,10 +18,12 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from fast_ml_tools.ml.datasets import InferenceDataset
-from fast_ml_tools.ml.utils import (get_model_in_channels,
-                                    preprocess_image_array_for_model,
-                                    postprocess_prediction,
-                                    tiled_predict_probs)
+from fast_ml_tools.ml.utils import (
+    get_model_in_channels,
+    postprocess_prediction,
+    preprocess_image_array_for_model,
+    tiled_predict_probs,
+)
 from fast_ml_tools.paths import PathArg
 from fast_ml_tools.visualization import create_overlay_cv2, show_segmentation
 
@@ -220,9 +222,12 @@ class SegmentationPredictor:
         masks_dir = os.path.join(output_dir, 'masks') if save_masks else None
         concat_dir = os.path.join(output_dir, 'concat') if save_concat else None
         overlays_dir = os.path.join(output_dir, 'overlays') if save_overlay else None
-        if masks_dir: os.makedirs(masks_dir, exist_ok=True)
-        if concat_dir: os.makedirs(concat_dir, exist_ok=True)
-        if overlays_dir: os.makedirs(overlays_dir, exist_ok=True)
+        if masks_dir:
+            os.makedirs(masks_dir, exist_ok=True)
+        if concat_dir:
+            os.makedirs(concat_dir, exist_ok=True)
+        if overlays_dir:
+            os.makedirs(overlays_dir, exist_ok=True)
 
         inf_dataset = InferenceDataset(all_files)
         inf_loader = DataLoader(
@@ -302,12 +307,14 @@ class SegmentationPredictor:
                 batch_metadata = []
 
                 for item in batch:
-                    if not item['valid']: continue
+                    if not item['valid']:
+                        continue
                     augmented = self.val_augmentation(image=item['image_rgb'])
                     processed_tensors.append(augmented['image'])
                     batch_metadata.append(item)
 
-                if not processed_tensors: continue
+                if not processed_tensors:
+                    continue
 
                 input_batch = torch.stack(processed_tensors).to(self.device, non_blocking=True)
                 outputs = self.model(input_batch)
@@ -381,8 +388,10 @@ class SegmentationPredictor:
             start_y = int(cy) - 5
 
             (text_w, text_h), baseline = cv2.getTextSize(text, font, font_scale, thickness)
-            if start_x + text_w > w: start_x = w - text_w - 2
-            if start_y + baseline > h: start_y = h - baseline - 2
+            if start_x + text_w > w:
+                start_x = w - text_w - 2
+            if start_y + baseline > h:
+                start_y = h - baseline - 2
             start_x = max(2, start_x)
             start_y = max(text_h + 2, start_y)
 

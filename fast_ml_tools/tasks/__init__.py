@@ -1,10 +1,13 @@
 from .base import TaskSpec
+from .classification import (
+                             CLASSIFICATION_TASK,
+                             ClassDirsDataset,
+                             ClassificationNet,
+                             build_classification,
+)
+
 # segmentation и classification регистрируют себя в TASK_REGISTRY при импорте
 from .segmentation import SEGMENTATION_TASK, build_segmentation
-from .classification import (CLASSIFICATION_TASK,
-                             build_classification,
-                             ClassificationNet,
-                             ClassDirsDataset)
 
 __all__ = [
     "TaskSpec",

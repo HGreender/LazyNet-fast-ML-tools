@@ -3,6 +3,7 @@ import os
 
 from fast_ml_tools.models import EpochsData
 
+
 class EpochsLogger:
     def __init__(self):
         self.epoch_logs = EpochsData()
@@ -48,7 +49,7 @@ class EpochsLogger:
     def load_logs_json(self, path='./logs/training_logs.json'):
         """Загрузка логов из JSON файла"""
         try:
-            with open(path, 'r', encoding='utf-8') as f:
+            with open(path, encoding='utf-8') as f:
                 data = json.load(f)
 
             logs = data.get('logs', {})

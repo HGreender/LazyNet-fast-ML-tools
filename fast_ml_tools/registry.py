@@ -87,13 +87,19 @@ def _import_factory(spec: str) -> Callable:
 
 def _call_factory(factory: Callable,
                   ctx: ModelContext | None,
-                  call_kwargs: dict[str, Any]) -> Any:
+                  call_kwargs: dict[str, Any],
+                  contract: str | None = None) -> Any:
     """Вызывает фабрику, адаптируясь к её контракту.
 
-    Поддерживаемые контракты (в порядке приоритета):
-      1. ``factory(ctx)``                          — новый контракт с ModelContext;
-      2. ``factory(classes=..., activation=...)``  — legacy-контракт сегментации;
-      3. ``factory(**call_kwargs)``                — произвольная фабрика (лоссы и т.п.).
+    Контракт задаётся ЯВНО метаданными записи (``contract="ctx"`` /
+    ``contract="legacy"``) или, если он не задан, определяется эвристикой
+    сигнатуры:
+      1. ``contract="ctx"`` / ``factory(ctx)``  — новый контракт с ModelContext;
+      2. ``contract="legacy"`` / ``factory(classes, activation)`` — legacy-контракт;
+      3. иначе — ``factory(**call_kwargs)`` (лоссы и т.п.).
+
+    Явный ``contract`` приоритетнее эвристики: фабрика с параметром по имени
+    ``classes``, не являющаяся legacy, больше не классифицируется неверно.
     """
     if isinstance(factory, str):
         factory = _import_factory(factory)
@@ -103,10 +109,16 @@ def _call_factory(factory: Callable,
     except (ValueError, TypeError):  # builtins/C-объекты без сигнатуры
         params = {}
 
-    if "ctx" in params:
+    if contract is None:
+        if "ctx" in params:
+            contract = "ctx"
+        elif "classes" in params or "activation" in params:
+            contract = "legacy"
+
+    if contract == "ctx":
         return factory(ctx)
 
-    if "classes" in params or "activation" in params:
+    if contract == "legacy":
         # legacy-контракт: явный classes из call_kwargs приоритетнее ctx.n_classes,
         # т.к. старые фабрики ожидают список имён классов (делают len(classes)).
         classes_arg = (call_kwargs["classes"] if "classes" in call_kwargs
@@ -141,31 +153,42 @@ class Registry:
         self._resolved: dict[str, Callable] = {}  # кэш строковых импортов
 
     def register(self, name: str | None = None, *,
-                 aliases: list[str] | None = None, **metadata: Any):
+                 aliases: list[str] | None = None,
+                 overwrite: bool = False, **metadata: Any):
         """Декоратор регистрации фабрики под именем (по умолчанию — __name__).
 
         Фабрика может быть callable или строкой ``"module:attr"`` (ленивая
         декларативная регистрация). Именованные аргументы ``**metadata``
-        (``task``, ``in_channels``, ``pretrained`` и т.д.) сохраняются с записью.
+        (``task``, ``in_channels``, ``pretrained``, ``contract`` и т.д.)
+        сохраняются с записью.
+
+        ``overwrite=True`` — разрешает повторную регистрацию имени (замена
+        записи; актуально для плагинов и hot-reload), по умолчанию повтор
+        запрещён.
         """
         def decorator(factory: Callable | str) -> Callable | str:
             entry_name = name or (factory.__name__ if callable(factory)
                                   else factory.rsplit(":", 1)[-1])
             if entry_name in self._entries or entry_name in self._aliases:
-                raise ValueError(f"{self.kind} '{entry_name}' уже зарегистрирован")
+                if not overwrite:
+                    raise ValueError(f"{self.kind} '{entry_name}' уже зарегистрирован")
             self._entries[entry_name] = factory
             self._metadata[entry_name] = dict(metadata)
+            self._resolved.pop(entry_name, None)  # сброс кэша строкового импорта
             for alias in aliases or []:
                 self._aliases[alias] = entry_name
             return factory
         return decorator
 
-    def add(self, name: str, factory: Callable | str, **metadata: Any):
-        """Императивная регистрация (без декоратора)."""
+    def add(self, name: str, factory: Callable | str,
+            overwrite: bool = False, **metadata: Any):
+        """Императивная регистрация (без декоратора); ``overwrite`` — как в register."""
         if name in self._entries or name in self._aliases:
-            raise ValueError(f"{self.kind} '{name}' уже зарегистрирован")
+            if not overwrite:
+                raise ValueError(f"{self.kind} '{name}' уже зарегистрирован")
         self._entries[name] = factory
         self._metadata[name] = dict(metadata)
+        self._resolved.pop(name, None)  # сброс кэша строкового импорта
         return factory
 
     def _key(self, name: str) -> str:
@@ -189,8 +212,14 @@ class Registry:
     def create(self, name: str,
                ctx: ModelContext | None = None,
                **call_kwargs: Any) -> Any:
-        """Создаёт объект, вызывая фабрику с учётом её контракта (см. _call_factory)."""
-        return _call_factory(self.get(name), ctx, call_kwargs)
+        """Создаёт объект, вызывая фабрику с учётом её контракта (см. _call_factory).
+
+        Контракт берётся из метаданных записи (``contract="ctx"`` /
+        ``"legacy"``); если не задан — определяется эвристикой сигнатуры.
+        """
+        key = self._key(name)
+        contract = self._metadata.get(key, {}).get("contract")
+        return _call_factory(self.get(name), ctx, call_kwargs, contract=contract)
 
     def available(self, task: str | None = None) -> list[str]:
         """Имена записей; при заданной ``task`` — только совместимые с ней.

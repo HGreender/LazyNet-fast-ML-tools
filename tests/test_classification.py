@@ -6,9 +6,11 @@ import numpy as np
 import pytest
 
 import fast_ml_tools as fml
-from fast_ml_tools.tasks.classification import (CLASSIFICATION_TASK,
-                                                ClassDirsDataset,
-                                                ClassificationNet)
+from fast_ml_tools.tasks.classification import (
+    CLASSIFICATION_TASK,
+    ClassDirsDataset,
+    ClassificationNet,
+)
 
 
 @pytest.fixture

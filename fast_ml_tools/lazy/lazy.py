@@ -1,20 +1,26 @@
 import os
 from pathlib import Path
 
-import torch
 import numpy as np
+import torch
 import torch.nn as nn
-
-from fast_ml_tools.engine import Engine
-from fast_ml_tools.ml.metrics import get_segmentation_metrics
-from fast_ml_tools.visualization import plot_epochs_data
-from fast_ml_tools.ml.augmentations import (get_grayscale_imagenet_augmentation,
-                                            get_imagenet_encoder_augmentation)
-from fast_ml_tools.ml.utils import (get_device,
-                                    get_model_in_channels,
-                                    resolve_stride)
-from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from albumentations import Normalize
+
+from fast_ml_tools.data_module import SegmentationDataModule
+from fast_ml_tools.engine import Engine, safe_torch_load
+from fast_ml_tools.ml.augmentations import (
+    get_grayscale_imagenet_augmentation,
+    get_imagenet_encoder_augmentation,
+)
+from fast_ml_tools.ml.metrics import get_segmentation_metrics
+from fast_ml_tools.ml.utils import get_device, get_model_in_channels, resolve_stride
+from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
+from fast_ml_tools.protocol import FastModel
+from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
+from fast_ml_tools.visualization import plot_epochs_data
+
+# Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
+# точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
 
 
 def _norm_from_augmentation(augmentation):
@@ -25,11 +31,6 @@ def _norm_from_augmentation(augmentation):
         if isinstance(t, Normalize):
             return list(t.mean), list(t.std)
     return None, None
-from fast_ml_tools.data_module import SegmentationDataModule
-from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
-from fast_ml_tools.protocol import FastModel
-# Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
-# точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
 
 
 def _check_augmentation_channels(val_augmentation, model_channels, model_name=None):
@@ -358,7 +359,7 @@ class LazyNet(FastModel):
             raise FileNotFoundError(f"Файл модели не найден: {path}")
 
         # state_dict = torch.load(path, map_location=self.device)
-        state_dict = torch.load(path, map_location=self.device, weights_only=False)
+        state_dict = safe_torch_load(path, self.device)
         self.model.load_state_dict(state_dict)
         self.model.to(self.device)
         print(f'Веса загружены из {path}')
@@ -476,8 +477,7 @@ class LazyNet(FastModel):
         # итог — best loss, метрики, длительность, версии, git-коммит
         if auto_save_metadata:
             try:
-                from fast_ml_tools.run_meta import (METADATA_FILENAME,
-                                                    save_run_metadata)
+                from fast_ml_tools.run_meta import METADATA_FILENAME, save_run_metadata
                 meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
                                          METADATA_FILENAME)
                 save_run_metadata(self, meta_path, duration_sec=duration_sec)

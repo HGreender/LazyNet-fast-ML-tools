@@ -8,14 +8,13 @@ import json
 
 import cv2
 import numpy as np
-import pytest
 import torch
 import torch.nn as nn
 
 import fast_ml_tools as fml
 from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.paths import resolve_path, resolve_path_list
 from fast_ml_tools.lazy.lazy import LazyNet
+from fast_ml_tools.paths import resolve_path, resolve_path_list
 
 
 class TinySegModel(nn.Module):

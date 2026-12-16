@@ -1,8 +1,8 @@
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
-from fast_ml_tools.models import EpochsData
 from fast_ml_tools.logging import EpochsLogger
+from fast_ml_tools.models import EpochsData
 
 
 def plot_epochs_data(
@@ -92,12 +92,12 @@ def plot_epochs_data(
 
     # 5. Вывод статистики в консоль
     best_idx = np.argmin(val_losses)
-    print(f"--- Best Loss ---")
+    print("--- Best Loss ---")
     print(f"Best Epoch: {epochs[best_idx]}")
     print(f"Min Val Loss: {val_losses[best_idx]:.4f}")
 
     if show_metrics and metrics_list and names_to_plot:
-        print(f"\n--- Best Metrics ---")
+        print("\n--- Best Metrics ---")
         for metric_name in names_to_plot:
             metric_values = [epoch_metrics.get(metric_name, np.nan) for epoch_metrics in metrics_list]
             valid_values = [v for v in metric_values if not np.isnan(v)]

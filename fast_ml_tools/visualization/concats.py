@@ -2,6 +2,7 @@
 """Объединение конкатов предсказаний моделей вертикально по именам файлов."""
 
 from pathlib import Path
+
 from PIL import Image
 
 
@@ -43,7 +44,7 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
         try:
             # Загружаем изображения
             images = []
-            for file_path, folder_name in file_list:
+            for file_path, _folder_name in file_list:
                 img = Image.open(file_path)
                 images.append(img)
 

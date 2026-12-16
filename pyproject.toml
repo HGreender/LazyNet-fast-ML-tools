@@ -47,6 +47,8 @@ logging = [
 dev = [
     "loguru>=0.7.0",
     "pytest>=8.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
 ]
 
 # Task-specific extras: группируют зависимости под конкретную задачу.
@@ -89,14 +91,40 @@ all = [
 dev = [
     "pytest>=8.0.0",
     "loguru>=0.7.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["fast_ml_tools"]
 
 [tool.ruff]
-line-length = 88
+# 110 — фактическая длина строк кодовой базы (при 88 — 214 нарушений в
+# легаси-коде; задокументированное инженерное решение вместо шумного diff'а)
+line-length = 110
 target-version = "py310"
+
+[tool.ruff.lint]
+# Явный набор правил (CI: `ruff check fast_ml_tools tests`).
+# Опущены намеренно: PLR/BLE/SIM/C4/PYE/TRY/S/EXE — слишком opinionated
+# для текущей кодовой базы; noqa-комментарии под них оставлены в коде
+# как документация намерения (поэтому RUF100 в ignore).
+select = ["E", "F", "W", "I", "UP", "B", "RUF"]
+ignore = [
+    "RUF001",  # ambiguous-unicode: кодовая база на русском, кириллица намеренна
+    "RUF002",
+    "RUF003",
+    "RUF013",  # implicit-optional в legacy-сигнатурах (`x: str = None`) — API сохранён
+    "B006",    # мутабельные дефолты (list/tuple) в конструкторах — API сохранён
+    "RUF022",  # порядок __all__ — не важен для стабильности публичного API
+    "RUF059",  # неиспользуемые unpacked-переменные — местами намеренны
+    "RUF100",  # noqa под правила вне select оставлены как документация намерения
+]
+
+[tool.ruff.lint.per-file-ignores]
+# check.py — smoke-проверка: импорты намеренно «неиспользуемы» (проверяется
+# сам факт импортируемости подмодулей)
+"fast_ml_tools/check.py" = ["F401"]
 
 [tool.mypy]
 python_version = "3.10"

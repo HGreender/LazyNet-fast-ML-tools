@@ -12,7 +12,6 @@ from fast_ml_tools.engine import BatchHandler, Engine
 from fast_ml_tools.protocol import FastModel
 from fast_ml_tools.tasks import TaskSpec
 
-
 # ---------------------------------------------------------------------- Engine v2
 
 def _loaders(n=8, batch=4):
@@ -122,8 +121,12 @@ def test_task_spec_defaults_merge():
 
 def test_custom_detector_priority(tmp_path):
     """Зарегистрированный детектор с высшим приоритетом побеждает встроенные."""
-    from fast_ml_tools.data import (DataSpec, FormatDetector, detect_data,
-                                    register_detector)
+    from fast_ml_tools.data import (
+        DataSpec,
+        FormatDetector,
+        detect_data,
+        register_detector,
+    )
 
     root = tmp_path / "data"
     (root / "imgs").mkdir(parents=True)

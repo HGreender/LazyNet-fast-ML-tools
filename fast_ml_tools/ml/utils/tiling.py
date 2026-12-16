@@ -118,7 +118,7 @@ def stitch_tiles(tile_probs, coords, output_shape: tuple[int, int], tile_size: i
     h, w = output_shape
     acc = np.zeros((h, w), dtype=np.float64)
     cnt = np.zeros((h, w), dtype=np.float64)
-    for prob, (y0, x0) in zip(tile_probs, coords):
+    for prob, (y0, x0) in zip(tile_probs, coords, strict=False):
         y1, x1 = min(y0 + tile_size, h), min(x0 + tile_size, w)
         sub = prob[:y1 - y0, :x1 - x0]
         if mode == "mean":

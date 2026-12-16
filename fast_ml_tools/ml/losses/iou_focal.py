@@ -1,6 +1,7 @@
-from .focal import FocalLoss
-import torch.nn as nn
 import segmentation_models_pytorch as smp
+import torch.nn as nn
+
+from .focal import FocalLoss
 
 
 class IoUFocalLoss(nn.Module):

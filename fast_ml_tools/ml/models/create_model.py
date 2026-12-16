@@ -2,8 +2,8 @@ import segmentation_models_pytorch as smp
 
 
 def efficientnetb4_unet_base(
-        classes=1, 
-        in_channels=1, 
+        classes=1,
+        in_channels=1,
         activation: str | None = None
     ):
     return smp.Unet(
@@ -17,8 +17,8 @@ def efficientnetb4_unet_base(
     )
 
 def efficientnetb4_unetpp_base(
-        classes=1, 
-        in_channels=1, 
+        classes=1,
+        in_channels=1,
         activation: str | None = None
     ):
     """

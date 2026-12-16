@@ -20,10 +20,12 @@
 """
 from __future__ import annotations
 
-from fast_ml_tools.data.detectors import (IMAGE_EXTS,
-                                          FormatDetector,
-                                          iter_detectors,
-                                          register_detector)
+from fast_ml_tools.data.detectors import (
+    IMAGE_EXTS,
+    FormatDetector,
+    iter_detectors,
+    register_detector,
+)
 from fast_ml_tools.data.specs import DataSpec
 from fast_ml_tools.paths import PathArg, resolve_path
 

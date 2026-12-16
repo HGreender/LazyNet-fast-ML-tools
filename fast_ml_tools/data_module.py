@@ -49,9 +49,12 @@ class SegmentationDataModule(DataModule):
                  stratify_by_mask, min_pixels_threshold, positive_weight,
                  batch_size, num_workers):
         from torch.utils.data import DataLoader
-        from fast_ml_tools.ml.datasets import (create_train_val_datasets_from_multiple_dirs,
-                                               MultiDirsDataset,
-                                               create_weighted_sampler)
+
+        from fast_ml_tools.ml.datasets import (
+            MultiDirsDataset,
+            create_train_val_datasets_from_multiple_dirs,
+            create_weighted_sampler,
+        )
 
         self.train_dataset = None
         self.val_dataset = None
@@ -151,8 +154,11 @@ class ClassificationDataModule(DataModule):
 
     def __init__(self, *, train_dir, val_dir, image_size, batch_size, num_workers):
         from torch.utils.data import DataLoader
-        from fast_ml_tools.tasks.classification import (ClassDirsDataset,
-                                                        get_classification_augmentation)
+
+        from fast_ml_tools.tasks.classification import (
+            ClassDirsDataset,
+            get_classification_augmentation,
+        )
 
         self.train_dataset = None
         self.val_dataset = None
@@ -176,6 +182,9 @@ class ClassificationDataModule(DataModule):
                                          num_workers=num_workers, pin_memory=True)
         else:
             # без отдельной валидации — валидируемся на train (упрощённый режим)
+            print("Предупреждение: val_dir не задан — валидация идёт по train-данным; "
+                  "переобучение в этом режиме не детектируется. "
+                  "Задайте val_dir для честной early-stopping-оценки.")
             self.val_dataset = train_ds
             self.val_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=False,
                                          num_workers=num_workers, pin_memory=True)

@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 import torch
-from torchmetrics.classification import BinaryJaccardIndex, BinaryAUROC
+from torchmetrics.classification import BinaryAUROC, BinaryJaccardIndex
 from torchmetrics.detection import MeanAveragePrecision
 from torchmetrics.segmentation import DiceScore
 
@@ -79,7 +79,7 @@ def masks_to_coco_detection(probs, masks, threshold: float = 0.5):
         }
 
     preds, targets = [], []
-    for prob, mask in zip(probs_np, masks_np):
+    for prob, mask in zip(probs_np, masks_np, strict=False):
         preds.append(_to_detection((prob >= threshold).astype(np.uint8), prob))
         targets.append(_to_detection((mask > 0).astype(np.uint8)))
     return preds, targets

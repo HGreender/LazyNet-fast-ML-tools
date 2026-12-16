@@ -14,6 +14,9 @@ import os
 from pathlib import Path
 from typing import Any
 
+import fast_ml_tools.tasks.segmentation  # noqa: F401 (регистрация задачи segmentation)
+from fast_ml_tools.data.detectors import register_detector  # noqa: F401 (публичный re-export)
+from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.registry import (
     AUGMENTATION_REGISTRY,
     LOSS_REGISTRY,
@@ -21,11 +24,7 @@ from fast_ml_tools.registry import (
     TASK_REGISTRY,
     Registry,
 )
-from fast_ml_tools.data.detectors import register_detector  # noqa: F401 (публичный re-export)
-from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.tasks import TaskSpec  # noqa: F401 (публичный re-export)
-import fast_ml_tools.tasks.segmentation  # noqa: F401 (регистрация задачи segmentation)
-
 
 # --- Встроенные сущности: декларативная регистрация ----------------------------
 # Фабрика — ленивая строка "module:attr" (импортируется при первом создании),
@@ -80,6 +79,12 @@ def register_model(name: str | None = None, *, aliases: list[str] | None = None,
     Метаданные (``task``, ``in_channels``, ``pretrained`` и др.) используются
     для фильтрации по задаче, ранней валидации и справки ``info()``.
 
+    Контракт фабрики можно задать ЯВНО метаданными ``contract="ctx"`` /
+    ``contract="legacy"`` — это приоритетнее эвристики сигнатуры (полезна для
+    фабрик со случайным параметром по имени ``classes``/``activation``).
+    Повторная регистрация имени запрещена по умолчанию; ``overwrite=True``
+    разрешает замену записи.
+
     Два способа вызова:
       * декоратор: ``@register_model("name", task=...)`` над factory;
       * императивно: ``register_model("name", factory="module:attr", task=...)``.
@@ -124,7 +129,7 @@ def available(kind: str = "model", task: str | None = None) -> list[str]:
 def info(name: str, kind: str = "model") -> dict:
     """Справка о записи реестра: имя, задача, фабрика и все метаданные.
 
-        fml.info("efficientnetb4_unet")            # {'name': ..., 'task': 'segmentation', 'in_channels': 3, ...}
+        fml.info("efficientnetb4_unet")  # {'task': 'segmentation', 'in_channels': 3, ...}
         fml.info("resnet18", kind="model")
 
     Полезно для отладки и для ``fast-ml info <name>`` в CLI.

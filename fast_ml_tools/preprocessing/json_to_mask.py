@@ -1,5 +1,6 @@
 import json
 import os
+
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -51,7 +52,6 @@ def get_image_size_from_file(item_id, base_dir, is_dicom):
             # Поиск файла по началу имени (медленно, но надежно для DICOM)
             for fname in os.listdir(base_dir):
                 if fname.startswith(item_id.split('.')[0]):  # Грубое совпадение
-                    fpath = os.path.join(base_dir, fname)
                     # ... логика чтения ...
                     pass
     return None
@@ -59,7 +59,7 @@ def get_image_size_from_file(item_id, base_dir, is_dicom):
 
 def create_mask_from_polygon(polygon_points, img_size):
     mask = Image.new('L', img_size, 0)
-    pts = list(zip(polygon_points[0::2], polygon_points[1::2]))
+    pts = list(zip(polygon_points[0::2], polygon_points[1::2], strict=False))
     if len(pts) > 2:
         ImageDraw.Draw(mask).polygon(pts, outline=1, fill=1)
     return np.array(mask)
@@ -83,7 +83,7 @@ def process_json_to_mask(
     '''
     os.makedirs(output_dir, exist_ok=True)
 
-    with open(json_path, 'r', encoding='utf-8') as f:
+    with open(json_path, encoding='utf-8') as f:
         data = json.load(f)
 
     items = data.get('items', [])
@@ -91,8 +91,6 @@ def process_json_to_mask(
 
     for i, item in enumerate(items):
         img_id = str(item.get('id', 'unknown'))
-        # Очистка ID для имени файла (особенно важно для DICOM UID)
-        safe_id = img_id.replace('/', '_').replace('\\', '_').replace(':', '_').replace('.', '_')
 
         # 1. Пытаемся получить размер из JSON
         size = get_image_size_from_json(item)

@@ -1,13 +1,14 @@
-import optuna
-import torch
 import gc
 import os
 from pathlib import Path
 
+import optuna
+import torch
+
 from fast_ml_tools import LazyNet
-from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
+from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 
 
 class LazyNetOptuna:
@@ -122,8 +123,10 @@ class LazyNetOptuna:
             # 2. Выбор из диапазонов (float/int)
             lr = trial.suggest_float('lr', self.lr_range[0], self.lr_range[1], log=True)
             weight_decay = trial.suggest_float('weight_decay', self.wd_range[0], self.wd_range[1], log=True)
-            lr_factor = trial.suggest_float('lr_factor', self.lr_factor_range[0], self.lr_factor_range[1], step=0.1)
-            lr_patience = trial.suggest_int('lr_patience', self.lr_patience_range[0], self.lr_patience_range[1])
+            lr_factor = trial.suggest_float(
+                'lr_factor', self.lr_factor_range[0], self.lr_factor_range[1], step=0.1)
+            lr_patience = trial.suggest_int(
+                'lr_patience', self.lr_patience_range[0], self.lr_patience_range[1])
             early_stopping_threshold = trial.suggest_int(
                 'early_stopping_threshold',
                 self.early_stopping_threshold_range[0],
@@ -238,8 +241,9 @@ class LazyNetOptuna:
             print("📭 В хранилище нет studies")
             return []
 
-        print(
-            f"\n{'Study Name':<25} {'Direction':<10} {'Complete':>8} {'Running':>7} {'Pruned':>6} {'Fail':>4} {'Total':>5} {'Best Value':>12}")
+        header = (f"\n{'Study Name':<25} {'Direction':<10} {'Complete':>8} "
+                  f"{'Running':>7} {'Pruned':>6} {'Fail':>4} {'Total':>5} {'Best Value':>12}")
+        print(header)
         print("─" * 95)
 
         studies_info = []

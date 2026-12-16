@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (усиление после архитектурного ревью)
+- **Реестры**: явный контракт фабрик через метаданные `contract="ctx"` /
+  `contract="legacy"` (приоритетнее эвристики сигнатуры); `overwrite=True`
+  для повторной регистрации имени (с сбросом кэша строковых импортов)
+- **Безопасная загрузка весов**: единый `safe_torch_load()` (`engine.py`) —
+  `weights_only=True` по умолчанию, fallback с предупреждением; применён в
+  `Engine.load_checkpoint`, `LazyNet.load_weights`, `ClassificationNet`
+- **`Engine`**: ошибка метрики → `NaN` (ранее молчаливый `0.0`); аккумуляция
+  лосса тензором — без GPU-синхронизации на каждый батч
+- **Классификация**: предупреждение при валидации на train (без `val_dir`)
+- **Тест-страж**: дефолты `SegmentationConfig` ↔ сигнатура `LazyNet`
+  (`tests/test_config_consistency.py`) — расхождение больше не пройдёт молча
+- **CI**: `.github/workflows/ci.yml` (ruff + pytest); ruff/mypy добавлены
+  в dev-зависимости (`pyproject.toml`)
+- Новые тесты: `tests/test_registry_contract.py`, `tests/test_safe_torch_load.py`
+
 ### Added (V3 — см. REFACTORING_V3.md)
 - **Engine v2** (`engine.py`): опциональная валидация (`val_loader=None` — best
   по train_loss), `gradient_accumulation_steps`, per-epoch scheduler

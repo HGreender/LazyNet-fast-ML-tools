@@ -5,16 +5,20 @@ import torch
 import torch.nn as nn
 
 from fast_ml_tools import LazyNet
-from fast_ml_tools.ml.datasets.multi_dirs import (MultiDirsDataset,
-                                                  CropWeightedSampler,
-                                                  create_train_val_datasets_from_multiple_dirs,
-                                                  create_weighted_sampler)
-from fast_ml_tools.ml.utils.tiling import (compute_tile_starts,
-                                           crop_tile_padded,
-                                           resolve_stride,
-                                           split_into_tiles,
-                                           stitch_tiles,
-                                           tiled_predict_probs)
+from fast_ml_tools.ml.datasets.multi_dirs import (
+    CropWeightedSampler,
+    MultiDirsDataset,
+    create_train_val_datasets_from_multiple_dirs,
+    create_weighted_sampler,
+)
+from fast_ml_tools.ml.utils.tiling import (
+    compute_tile_starts,
+    crop_tile_padded,
+    resolve_stride,
+    split_into_tiles,
+    stitch_tiles,
+    tiled_predict_probs,
+)
 
 
 class TinyConv3ch(nn.Module):
@@ -98,7 +102,7 @@ def test_stitch_tiles_averages_overlap():
     # независимое накопление
     acc = np.zeros((3, 3))
     cnt = np.zeros((3, 3))
-    for p, (y0, x0) in zip(probs, coords):
+    for p, (y0, x0) in zip(probs, coords, strict=True):
         acc[y0:y0 + tile_size, x0:x0 + tile_size] += p
         cnt[y0:y0 + tile_size, x0:x0 + tile_size] += 1
     assert np.allclose(stitched, acc / cnt)
@@ -113,7 +117,7 @@ def test_stitch_tiles_max_mode():
 
     # независимое накопление: максимум в зонах перекрытия
     acc = np.zeros((3, 3))
-    for p, (y0, x0) in zip(probs, coords):
+    for p, (y0, x0) in zip(probs, coords, strict=True):
         acc[y0:y0 + tile_size, x0:x0 + tile_size] = np.maximum(
             acc[y0:y0 + tile_size, x0:x0 + tile_size], p)
     assert np.allclose(stitched, acc)
@@ -177,7 +181,7 @@ def test_tiled_predict_probs_matches_manual_3ch():
         batch = torch.from_numpy(
             np.stack([t.astype(np.float32) / 255 for t in tiles]).transpose(0, 3, 1, 2))
         out = torch.sigmoid(model(batch)).squeeze(1).numpy()
-    for p, (y0, x0) in zip(out, coords):
+    for p, (y0, x0) in zip(out, coords, strict=True):
         acc[y0:y0 + tile_size, x0:x0 + tile_size] += p
         cnt[y0:y0 + tile_size, x0:x0 + tile_size] += 1
     assert np.allclose(got, acc / cnt, atol=1e-6)

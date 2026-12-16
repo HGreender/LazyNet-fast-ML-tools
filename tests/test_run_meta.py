@@ -5,9 +5,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import fast_ml_tools as fml
-from fast_ml_tools.run_meta import (METADATA_FILENAME, collect_run_metadata,
-                                    save_run_metadata)
-
+from fast_ml_tools.run_meta import (
+    METADATA_FILENAME,
+    collect_run_metadata,
+    save_run_metadata,
+)
 
 # ---------------------------------------------------------------------- unit: сборка
 

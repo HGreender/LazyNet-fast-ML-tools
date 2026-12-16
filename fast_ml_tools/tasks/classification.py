@@ -15,14 +15,16 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from fast_ml_tools.data_module import ClassificationDataModule
 from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.protocol import FastModel
-from fast_ml_tools.registry import (LOSS_REGISTRY,
-                                    MODEL_REGISTRY,
-                                    TASK_REGISTRY,
-                                    ModelContext)
+from fast_ml_tools.registry import (
+    LOSS_REGISTRY,
+    MODEL_REGISTRY,
+    TASK_REGISTRY,
+    ModelContext,
+)
 from fast_ml_tools.tasks.base import TaskSpec
-from fast_ml_tools.data_module import ClassificationDataModule
 
 VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
 
@@ -190,6 +192,7 @@ class ClassificationNet(FastModel):
                  seed: int | None = None,
                  amp: bool = False):
         import torch  # лениво: модуль лёгкий на импорте
+
         from fast_ml_tools.ml.utils import get_device
 
         super().__init__(base_dir)
@@ -244,8 +247,9 @@ class ClassificationNet(FastModel):
             raise ValueError("Укажите model_name или готовый объект model")
 
         if model_path and os.path.exists(model_path):
+            from fast_ml_tools.engine import safe_torch_load
             self.model.load_state_dict(
-                torch.load(model_path, map_location=self.device, weights_only=False))
+                safe_torch_load(model_path, self.device))
             print(f'Веса загружены из {model_path}')
 
         if self.model is not None and self.train_loader:
@@ -331,8 +335,7 @@ class ClassificationNet(FastModel):
         # Автосохранение метаданных обучения рядом с весами (аудит запуска)
         if auto_save_metadata:
             try:
-                from fast_ml_tools.run_meta import (METADATA_FILENAME,
-                                                    save_run_metadata)
+                from fast_ml_tools.run_meta import METADATA_FILENAME, save_run_metadata
                 meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
                                          METADATA_FILENAME)
                 # у классификации нет train_logs — best loss передаём явно

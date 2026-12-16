@@ -23,7 +23,13 @@ early stopping, сохранение чекпоинта, логирование 
 from __future__ import annotations
 
 import os
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # только для аннотаций (модуль с `from __future__ import annotations`;
+    # torch импортируется лениво внутри методов — ядро лёгкое на импорте)
+    import torch
 
 from fast_ml_tools.logging import EpochsLogger
 
@@ -33,7 +39,33 @@ __all__ = [
     "ImageBatchHandler",
     "Callback",
     "EarlyStoppingCallback",
+    "safe_torch_load",
 ]
+
+
+def safe_torch_load(path, device, *, weights_only: bool = True):
+    """Безопасный ``torch.load``: по умолчанию ``weights_only=True``.
+
+    ``weights_only=False`` выполняет произвольный pickle при загрузке —
+    чужой ``.pth`` может содержать вредоносный код. Безопасный режим
+    покрывает state_dict'ы, чекпоинты оптимизатора и примитивы; для
+    чекпоинтов с нестандартным содержимым (старые scheduler-состояния и т.п.)
+    — fallback с явным предупреждением. Загружать в unsafe-режиме следует
+    только доверенные файлы.
+    """
+    import torch
+
+    try:
+        return torch.load(path, map_location=device, weights_only=weights_only)
+    except Exception as e:  # noqa: BLE001 — любая причина: fallback с предупреждением
+        import warnings
+
+        warnings.warn(
+            f"Не удалось загрузить '{path}' с weights_only=True ({e}); "
+            "повторяю с weights_only=False — загружайте только доверенные файлы.",
+            stacklevel=2,
+        )
+        return torch.load(path, map_location=device, weights_only=False)
 
 
 class BatchHandler:
@@ -59,8 +91,8 @@ class BatchHandler:
         """Число объектов в батче (для усреднения лосса по сэмплам)."""
         try:
             return len(batch)
-        except TypeError:
-            raise NotImplementedError
+        except TypeError as e:
+            raise NotImplementedError from e
 
 
 class ImageBatchHandler(BatchHandler):
@@ -81,14 +113,14 @@ class ImageBatchHandler(BatchHandler):
 class Callback:
     """Хук жизненного цикла обучения. Наследники переопределяют нужные методы."""
 
-    def on_train_start(self, engine: "Engine") -> None:
+    def on_train_start(self, engine: Engine) -> None:
         pass
 
-    def on_epoch_end(self, engine: "Engine", logs: dict[str, Any]) -> None:
+    def on_epoch_end(self, engine: Engine, logs: dict[str, Any]) -> None:
         """``logs``: epoch, train_loss, val_loss, val_metrics, best_loss, improved."""
         pass
 
-    def on_train_end(self, engine: "Engine") -> None:
+    def on_train_end(self, engine: Engine) -> None:
         pass
 
 
@@ -103,7 +135,7 @@ class EarlyStoppingCallback(Callback):
     def should_stop(self) -> bool:
         return self.counter >= self.patience
 
-    def on_epoch_end(self, engine: "Engine", logs: dict[str, Any]) -> None:
+    def on_epoch_end(self, engine: Engine, logs: dict[str, Any]) -> None:
         if logs.get("improved"):
             self.counter = 0
         else:
@@ -228,7 +260,9 @@ class Engine:
         from tqdm import tqdm
 
         self.model.train(training)
-        running_loss = 0.0
+        # Лосс копится тензором: loss.item() на каждый батч вызывал бы
+        # GPU-синхронизацию на каждом шаге; одна синхронизация в конце эпохи
+        running_loss = torch.zeros((), dtype=torch.float64)
         n_samples = 0
         stats_sums: dict[str, float] = {}
         stats_n = 0
@@ -261,7 +295,7 @@ class Engine:
                         self.optimizer.zero_grad()
 
                 batch_size = self.batch_handler.batch_size(batch)
-                running_loss += loss.item() * batch_size
+                running_loss = running_loss + loss.detach() * batch_size
                 n_samples += batch_size
                 for key, value in stats.items():
                     stats_sums[key] = stats_sums.get(key, 0.0) + value * batch_size
@@ -269,7 +303,7 @@ class Engine:
                 if self.verbose and training:
                     iterator.set_postfix({'loss': f'{loss.item():.4f}'})
 
-        avg_loss = running_loss / max(n_samples, 1)
+        avg_loss = running_loss.item() / max(n_samples, 1)
         avg_stats = {k: v / max(stats_n, 1) for k, v in stats_sums.items()}
         return avg_loss, avg_stats
 
@@ -293,8 +327,10 @@ class Engine:
                 val = metric.compute()
                 result[name] = val.item() if hasattr(val, 'numel') and val.numel() == 1 else val
             except Exception as e:  # noqa: BLE001 — метрика не роняет обучение
-                print(f"Ошибка при вычислении метрики {name}: {e}")
-                result[name] = 0.0
+                # NaN вместо 0.0: ноль мог бы молча быть принят за реальное
+                # значение метрики (и исказить логи/решения по её основе)
+                print(f"Ошибка при вычислении метрики {name}: {e} (результат: NaN)")
+                result[name] = float("nan")
         return avg_loss, result
 
     # ------------------------------------------------------------------ чекпоинты
@@ -329,11 +365,9 @@ class Engine:
 
     def load_checkpoint(self, path) -> bool:
         """Загрузка состояния для продолжения обучения."""
-        import torch
-
         if not os.path.exists(path):
             return False
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        checkpoint = safe_torch_load(path, self.device)
         self.model.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         self.current_epoch = checkpoint.get('epoch', 0)

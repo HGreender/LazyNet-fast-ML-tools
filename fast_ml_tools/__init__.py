@@ -9,26 +9,30 @@ extras'ами: ``pip install fast-ml-tools[seg]`` / ``[classify]`` / ``[all]``.
 """
 from . import run_meta
 from ._version import __version__
-from .api import (available,
-                  from_config,
-                  info,
-                  load,
-                  predict,
-                  register_augmentation,
-                  register_loss,
-                  register_model,
-                  register_task,
-                  run,
-                  train)
+from .api import (
+    available,
+    from_config,
+    info,
+    load,
+    predict,
+    register_augmentation,
+    register_loss,
+    register_model,
+    register_task,
+    run,
+    train,
+)
 from .config import SegmentationConfig, TrainConfig
 from .data.detectors import FormatDetector, register_detector
 from .paths import PathArg, resolve_path, resolve_path_list
 from .plugins import discover_plugins
-from .registry import (AUGMENTATION_REGISTRY,
-                       LOSS_REGISTRY,
-                       MODEL_REGISTRY,
-                       TASK_REGISTRY,
-                       ModelContext)
+from .registry import (
+    AUGMENTATION_REGISTRY,
+    LOSS_REGISTRY,
+    MODEL_REGISTRY,
+    TASK_REGISTRY,
+    ModelContext,
+)
 from .tasks import TaskSpec
 
 # Сторонние пакеты, объявившие entry point группы "fast_ml_tools",

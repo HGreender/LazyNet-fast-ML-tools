@@ -19,7 +19,8 @@ loguru опционален — без него используется ста�
 import sys
 from pathlib import Path
 
-from fast_ml_tools.check import main as check_main, run_checks, setup_logging
+from fast_ml_tools.check import main as check_main
+from fast_ml_tools.check import run_checks, setup_logging
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOG_FILE = PROJECT_ROOT / "logs" / "test_installation.log"

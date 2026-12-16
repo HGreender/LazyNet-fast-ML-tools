@@ -8,9 +8,7 @@
 from __future__ import annotations
 
 import os
-from os import PathLike
 from pathlib import Path
-from typing import Any
 
 # Тип аргумента-пути, принимаемый публичным API
 PathArg = str | os.PathLike

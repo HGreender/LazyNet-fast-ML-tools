@@ -1,7 +1,7 @@
+import segmentation_models_pytorch as smp
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import segmentation_models_pytorch as smp
 
 
 class LovaszBCELoss(nn.Module):

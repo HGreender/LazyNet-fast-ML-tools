@@ -133,15 +133,20 @@ def _check_public_api() -> None:
 # ---------------------------------------------------------------------------
 def _check_submodules() -> None:
     from fast_ml_tools import preprocessing, visualization
-    from fast_ml_tools.ml import models, losses, metrics, datasets, augmentations, utils
-    from fast_ml_tools.logging import EpochsLogger
     from fast_ml_tools.engine import Engine
-    from fast_ml_tools.ml.datasets import (MultiDirsDataset, InferenceDataset,
-                                           create_weighted_sampler,
-                                           create_train_val_datasets_from_multiple_dirs)
-    from fast_ml_tools.ml.utils import (get_device,
-                                        preprocess_image_array_for_model,
-                                        postprocess_prediction)
+    from fast_ml_tools.logging import EpochsLogger
+    from fast_ml_tools.ml import augmentations, datasets, losses, metrics, models, utils
+    from fast_ml_tools.ml.datasets import (
+        InferenceDataset,
+        MultiDirsDataset,
+        create_train_val_datasets_from_multiple_dirs,
+        create_weighted_sampler,
+    )
+    from fast_ml_tools.ml.utils import (
+        get_device,
+        postprocess_prediction,
+        preprocess_image_array_for_model,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -189,8 +194,14 @@ def _check_model_factories() -> str:
 # ---------------------------------------------------------------------------
 def _check_losses() -> str:
     import torch
-    from fast_ml_tools.ml.losses import (FocalLoss, DiceBCELoss, DiceFocalLoss,
-                                         IoUFocalLoss, LovaszBCELoss)
+
+    from fast_ml_tools.ml.losses import (
+        DiceBCELoss,
+        DiceFocalLoss,
+        FocalLoss,
+        IoUFocalLoss,
+        LovaszBCELoss,
+    )
     logits = torch.randn(2, 1, 32, 32)
     targets = (torch.rand(2, 1, 32, 32) > 0.5).float()
     for loss_cls in (FocalLoss, DiceBCELoss, DiceFocalLoss, IoUFocalLoss, LovaszBCELoss):
@@ -204,8 +215,11 @@ def _check_losses() -> str:
 # ---------------------------------------------------------------------------
 def _check_metrics() -> str:
     import torch
-    from fast_ml_tools.ml.metrics import (get_segmentation_metrics,
-                                          masks_to_coco_detection)
+
+    from fast_ml_tools.ml.metrics import (
+        get_segmentation_metrics,
+        masks_to_coco_detection,
+    )
     metrics = get_segmentation_metrics()
     assert len(metrics) == 3, f"ожидалось 3 метрики, получено {len(metrics)}"
     # mAP-метрики: создание + функциональная проверка на случайных масках
@@ -226,6 +240,7 @@ def _check_metrics() -> str:
 # ---------------------------------------------------------------------------
 def _check_augmentations() -> str:
     import numpy as np
+
     from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
     aug = get_imagenet_encoder_augmentation(phase="train", size=(64, 64))
     image = np.random.randint(0, 255, (64, 64, 3), dtype=np.uint8)
@@ -241,6 +256,7 @@ def _check_augmentations() -> str:
 # ---------------------------------------------------------------------------
 def _check_forward() -> str:
     import torch
+
     from fast_ml_tools.ml.models import efficientnetb4_unet
     model = efficientnetb4_unet()
     model.eval()
@@ -255,6 +271,7 @@ def _check_forward() -> str:
 # ---------------------------------------------------------------------------
 def _check_bbox() -> str:
     import numpy as np
+
     from fast_ml_tools.preprocessing import get_mask_bbox
     mask = np.zeros((10, 10), dtype=np.uint8)
     mask[2:5, 3:7] = 1

@@ -104,8 +104,6 @@ def test_train_config_overridden_by_explicit_args():
 
 def test_fit_auto_saves_config(tmp_path):
     """fit(auto_save_config=True) пишет run_config.json рядом с весами."""
-    import os
-
     import cv2
     import numpy as np
     import torch.nn as nn

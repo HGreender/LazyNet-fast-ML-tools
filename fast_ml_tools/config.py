@@ -84,7 +84,7 @@ class TrainConfig:
 
     # --- конструкторы ---
     @classmethod
-    def from_lazy_net(cls, net, task: str = "segmentation") -> "TrainConfig":
+    def from_lazy_net(cls, net, task: str = "segmentation") -> TrainConfig:
         """Снимает сериализуемые параметры с объекта задачи (LazyNet и др.).
 
         Предпочтительно через контракт ``FastModel._config_params()`` —
@@ -103,7 +103,7 @@ class TrainConfig:
         return cls(task=getattr(net, "task", None) or task, params=params)
 
     @classmethod
-    def from_params(cls, task: str, params: dict) -> "TrainConfig":
+    def from_params(cls, task: str, params: dict) -> TrainConfig:
         """Конфиг из произвольных сериализуемых параметров задачи."""
         return cls(task=task,
                    params={k: cls._jsonable(v) for k, v in params.items()})
@@ -129,8 +129,8 @@ class TrainConfig:
             json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
 
     @classmethod
-    def load(cls, path: PathArg) -> "TrainConfig":
-        with open(os.fspath(path), "r", encoding="utf-8") as f:
+    def load(cls, path: PathArg) -> TrainConfig:
+        with open(os.fspath(path), encoding="utf-8") as f:
             data = json.load(f)
         return cls(task=data.get("task", "segmentation"), params=data.get("params", {}))
 

@@ -1,6 +1,6 @@
 import cv2
-import torch
 import numpy as np
+import torch
 
 
 def preprocess_image_array_for_model(

@@ -1,5 +1,4 @@
 """Тесты генерик-движка обучения (fast_ml_tools.engine.Engine)."""
-import pytest
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -84,7 +83,7 @@ def test_engine_checkpoint_resume(tmp_path):
 
 def test_engine_seed_sets_randomness():
     """seed не падает и фиксирует генераторы torch."""
-    engine = _engine(seed=42)
+    _engine(seed=42)
     a = torch.randn(4)
     torch.manual_seed(42)
     b = torch.randn(4)

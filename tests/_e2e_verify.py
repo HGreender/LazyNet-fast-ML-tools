@@ -64,7 +64,7 @@ print()
 print("=" * 60)
 print("4. РАСШИРЕНИЕ РЕЕСТРОМ (без правки ядра)")
 print("=" * 60)
-import torch.nn as nn
+import torch.nn as nn  # noqa: E402 — e2e-скрипт: импорт после секции регистрации
 
 
 @fml.register_model("e2e_tiny_unet")

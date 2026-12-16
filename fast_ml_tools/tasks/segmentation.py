@@ -19,8 +19,9 @@ def build_segmentation(model: str | None = None,
     Импорты внутри функции — чтобы модуль задач не тянул torch/smp
     на этапе импорта пакета (задел под ленивые extras).
     """
-    from fast_ml_tools.lazy.lazy import LazyNet
     import torch.nn as nn
+
+    from fast_ml_tools.lazy.lazy import LazyNet
 
     # ``model`` может быть именем из реестра или готовым nn.Module
     # (docstring fml.train обещает оба варианта)
