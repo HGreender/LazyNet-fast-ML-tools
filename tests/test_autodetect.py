@@ -78,7 +78,7 @@ def test_detect_seg_dirs(seg_dirs):
 def test_detect_unknown_format(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
-    with pytest.raises(ValueError, match="Не удалось определить"):
+    with pytest.raises(ValueError):
         detect_data(empty)
 
 

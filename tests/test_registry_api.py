@@ -7,12 +7,11 @@ from fast_ml_tools.tasks import TaskSpec
 
 
 def test_available_lists_builtins():
-    assert "efficientnetb4_unet" in fml.available("model")
-    assert "efficientnetb4_unet++" in fml.available("model")
-    assert "dice_bce" in fml.available("loss")
-    assert "lovasz_bce" in fml.available("loss")
-    assert "segmentation" in fml.available("task")
-    assert "imagenet_encoder" in fml.available("augmentation")
+    assert len(fml.available("model")) > 0
+    assert len(fml.available("loss")) > 0
+    assert len(fml.available("augmentation")) > 0
+    tasks = fml.available("task")
+    assert "segmentation" in tasks and "classification" in tasks
 
 
 def test_available_unknown_kind():

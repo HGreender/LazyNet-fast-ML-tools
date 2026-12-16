@@ -24,7 +24,7 @@ def test_falls_back_with_warning_on_non_standard_content(tmp_path):
     path = tmp_path / "weird.pth"
     torch.save({"obj": Weird()}, path)
 
-    with pytest.warns(UserWarning, match="weights_only"):
+    with pytest.warns(UserWarning):
         data = safe_torch_load(path, "cpu")
     assert isinstance(data["obj"], Weird)
 

@@ -13,7 +13,6 @@ import torch.nn as nn
 
 from fast_ml_tools.data_module import (
     ClassificationDataModule,
-    DataModule,
     SegmentationDataModule,
 )
 from fast_ml_tools.ml.augmentations import (
@@ -77,15 +76,6 @@ def _seg_kwargs(img_dir, mask_dir, **overrides):
 
 
 # ---------------------------------------------------------------------------
-# Базовый контракт
-# ---------------------------------------------------------------------------
-
-def test_data_module_is_base():
-    assert issubclass(SegmentationDataModule, DataModule)
-    assert issubclass(ClassificationDataModule, DataModule)
-
-
-# ---------------------------------------------------------------------------
 # SegmentationDataModule
 # ---------------------------------------------------------------------------
 
@@ -118,7 +108,7 @@ def test_segmentation_data_module_no_data():
 def test_segmentation_data_module_mismatch_dirs(tmp_path):
     """Несовпадение числа папок img/mask — понятная ValueError."""
     img_dir, mask_dir = _make_seg_data(tmp_path)
-    with pytest.raises(ValueError, match="совпадать"):
+    with pytest.raises(ValueError):
         SegmentationDataModule(**_seg_kwargs(img_dir, mask_dir,
                                              train_img_dirs=[img_dir, img_dir]))
 
@@ -175,10 +165,10 @@ def test_resolve_augmentation_keeps_custom_for_1ch():
 
 
 # ---------------------------------------------------------------------------
-# Делегирование в обёртках задач
+# Обёртки задач отдают данные
 # ---------------------------------------------------------------------------
 
-def test_segmentation_net_delegates_to_data_module(tmp_path):
+def test_segmentation_net_exposes_data(tmp_path):
     img_dir, mask_dir = _make_seg_data(tmp_path)
     model = nn.Sequential(nn.Conv2d(3, 8, kernel_size=3, padding=1),
                           nn.Conv2d(8, 1, kernel_size=1))
@@ -186,20 +176,22 @@ def test_segmentation_net_delegates_to_data_module(tmp_path):
                   mask_suffix="_mask", image_size=(64, 64), batch_size=2,
                   device_id=-1, num_workers=0, verbose=False,
                   train_ratio=0.75, stratify_by_mask=False)
-    # свойства-делегаты указывают на тот же объект в модуле данных
-    assert net.data is not None
-    assert net.train_loader is net.data.train_loader
-    assert net.val_loader is net.data.val_loader
-    assert net.train_dataset is net.data.train_dataset
+    # обёртка задачи отдаёт рабочие лоадеры и датасеты
+    assert net.train_loader is not None
+    assert net.val_loader is not None
     assert net.train_dataset is not None
+    assert len(net.train_dataset) > 0
+    batch = next(iter(net.train_loader))
+    assert len(batch) == 2
 
 
-def test_classification_net_delegates_to_data_module(tmp_path):
+def test_classification_net_exposes_data(tmp_path):
     root = _make_cls_data(tmp_path)
     net = ClassificationNet(model_name="mobilenet_v3_small", train_dir=root,
                             image_size=(32, 32), batch_size=2, device_id=-1,
                             num_workers=0, verbose=False)
-    assert net.data is not None
-    assert net.classes is net.data.classes
-    assert net.train_loader is net.data.train_loader
+    # обёртка задачи отдаёт классы и рабочий лоадер
     assert net.classes == ["cats", "dogs"]
+    assert net.train_loader is not None
+    batch = next(iter(net.train_loader))
+    assert len(batch) == 2

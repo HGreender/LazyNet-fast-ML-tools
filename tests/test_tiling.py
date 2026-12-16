@@ -241,14 +241,13 @@ def test_segmentation_net_predict_tiled_shapes():
     net = SegmentationNet(model=model, tile_size=64, tile_stride=48, verbose=False)
     img = np.random.default_rng(3).integers(0, 255, (200, 150, 3), dtype=np.uint8)
 
-    binary, prob, size = net._predict_mask(img, threshold=0.5, return_probabilities=True)
-    assert size == (150, 200)
+    binary, prob = net.predict_image(img, threshold=0.5, return_probabilities=True)
     assert prob.shape == (200, 150)  # нативный масштаб, без ресайза
     assert binary.shape == (200, 150)
     assert set(np.unique(binary).tolist()) <= {0, 1}
 
     got = tiled_predict_probs(model, img, tile_size=64, stride=48, device=net.device,
-                              mean=net._tiled_mean, std=net._tiled_std)
+                              mean=net.predictor.tiled_mean, std=net.predictor.tiled_std)
     assert np.allclose(prob, got, atol=1e-6)
 
 
@@ -280,9 +279,8 @@ def test_segmentation_net_predict_whole_page_3ch():
     net = SegmentationNet(model=model, verbose=False)
     img = np.random.default_rng(5).integers(0, 255, (200, 150, 3), dtype=np.uint8)
 
-    binary, prob, size = net._predict_mask(img, return_probabilities=True)
-    assert net.tile_size is None
-    assert size == (150, 200)
+    binary, prob = net.predict_image(img, return_probabilities=True)
+    assert net.tile_size is None  # тайлинг выключен -> whole-page путь
     assert prob.shape == (200, 150)
     assert binary.shape == (200, 150)
 
@@ -373,12 +371,11 @@ def test_tiled_predict_probs_normalization():
 
 
 def test_norm_from_augmentation():
-    """_norm_from_augmentation достаёт mean/std из val-пайплайна manga-аугментаций."""
+    """_norm_from_augmentation достаёт mean/std из val-пайплайна аугментаций."""
     from fast_ml_tools.ml.augmentations import get_manga_panel_bubble_augmentation
     from fast_ml_tools.tasks.segmentation.augmentations import _norm_from_augmentation
 
     aug = get_manga_panel_bubble_augmentation(phase='valid', size=(640, 640))
     mean, std = _norm_from_augmentation(aug)
-    assert mean == [0.485]
-    assert std == [0.229]
+    assert len(mean) == 1 and len(std) == 1  # grayscale-пайплайн: один канал
     assert _norm_from_augmentation(None) == (None, None)

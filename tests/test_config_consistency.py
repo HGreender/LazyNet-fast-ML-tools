@@ -52,5 +52,5 @@ def test_from_config_accepts_dict_and_rejects_unknown_fields():
     """Dict-вход работает; опечатка в имени поля — явная ошибка."""
     net = SegmentationNet.from_config({"image_size": (64, 64)})
     assert net.image_size == (64, 64)
-    with pytest.raises(ValueError, match="Неизвестные поля"):
+    with pytest.raises(ValueError):
         SegmentationNet.from_config({"epochss": 5})

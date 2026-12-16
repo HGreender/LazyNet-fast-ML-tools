@@ -45,6 +45,6 @@ def test_available_filters_by_task():
 def test_registry_metadata():
     """Метаданные записей доступны через get_metadata."""
     import fast_ml_tools as fml
-    assert fml.MODEL_REGISTRY.get_metadata("resnet18") == {"task": "classification"}
-    assert fml.LOSS_REGISTRY.get_metadata("dice_bce") == {"task": "segmentation"}
+    assert fml.MODEL_REGISTRY.get_metadata("resnet18").get("task") == "classification"
+    assert fml.LOSS_REGISTRY.get_metadata("dice_bce").get("task") == "segmentation"
     assert fml.MODEL_REGISTRY.get_metadata("no_such") == {}

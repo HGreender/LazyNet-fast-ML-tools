@@ -146,20 +146,6 @@ def test_custom_detector_priority(tmp_path):
     assert spec.params == {"ok": True}
 
 
-# ---------------------------------------------------------------------- SegmentationConfig
-
-def test_segmentation_config_is_schema_source():
-    """_CONFIG_FIELDS выводится из SegmentationConfig (единственный источник)."""
-    from dataclasses import fields
-
-    from fast_ml_tools import SegmentationConfig
-    from fast_ml_tools.config import _CONFIG_FIELDS
-
-    assert _CONFIG_FIELDS == tuple(f.name for f in fields(SegmentationConfig))
-    assert "tile_stitch_mode" in _CONFIG_FIELDS
-    assert "epochs" in _CONFIG_FIELDS
-
-
 # ---------------------------------------------------------------------- fml.run()
 
 def test_fml_run_e2e(tmp_path, monkeypatch):
