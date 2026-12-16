@@ -1,17 +1,35 @@
+"""LazyNet — обёртка задачи сегментации: модель + данные + Engine.
+
+После декомпозиции модуль содержит только сборку и жизненный цикл запуска
+(конструктор, fit/fit_with_optuna, загрузка весов, логи). Вспомогательная
+логика вынесена в связные подмодули пакета ``lazy/``:
+
+- ``lazy/augmentations.py`` — подбор пайплайнов аугментаций;
+- ``lazy/onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
+- ``lazy/inference_api.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
+
+Публичные имена прежних версий (``_norm_from_augmentation``,
+``resolve_augmentation``, ``identity_collate`` и др.) реэкспортируются
+отсюда — старый код и тесты продолжают работать без изменений.
+"""
 import os
 from pathlib import Path
 
-import numpy as np
 import torch
 import torch.nn as nn
-from albumentations import Normalize
 
 from fast_ml_tools.data_module import SegmentationDataModule
 from fast_ml_tools.engine import Engine, safe_torch_load
-from fast_ml_tools.ml.augmentations import (
-    get_grayscale_imagenet_augmentation,
-    get_imagenet_encoder_augmentation,
+from fast_ml_tools.lazy.augmentations import (  # noqa: F401 (реэкспорт для совместимости)
+    _check_augmentation_channels,
+    _norm_from_augmentation,
+    build_augmentations,
+    identity_collate,
+    resolve_augmentation,
 )
+from fast_ml_tools.lazy.inference_api import InferenceMixin
+from fast_ml_tools.lazy.onnx import OnnxExportMixin
+from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.ml.metrics import get_segmentation_metrics
 from fast_ml_tools.ml.utils import get_device, get_model_in_channels, resolve_stride
 from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
@@ -19,70 +37,8 @@ from fast_ml_tools.protocol import FastModel
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
 from fast_ml_tools.visualization import plot_epochs_data
 
-# Встроенные модели/лоссы регистрируются в реестрах из api.py (единственная
-# точка правды); legacy-словари MODEL_FACTORIES/LOSS_FACTORIES удалены.
 
-
-def _norm_from_augmentation(augmentation):
-    """Достаёт (mean, std) из A.Normalize в пайплайне аугментации; (None, None) если нет."""
-    if augmentation is None:
-        return None, None
-    for t in getattr(augmentation, 'transforms', None) or []:
-        if isinstance(t, Normalize):
-            return list(t.mean), list(t.std)
-    return None, None
-
-
-def _check_augmentation_channels(val_augmentation, model_channels, model_name=None):
-    """
-    Ранняя ошибка, если аугментация даёт не столько же каналов, сколько ждёт модель.
-
-    Прогоняет пробное изображение 8x8 RGB через валидационный пайплайн и
-    сравнивает число каналов выхода с каналами модели. Превращает «непонятную»
-    ошибку Conv2d в понятное сообщение с инструкцией. Нестандартные пайплайны
-    (не A.Compose с image=...) не проверяются.
-    """
-    if model_channels is None or val_augmentation is None:
-        return
-    try:
-        probe = val_augmentation(image=np.zeros((8, 8, 3), dtype=np.uint8))['image']
-    except Exception:
-        return
-    if isinstance(probe, torch.Tensor):
-        out_channels = probe.shape[0]
-    elif isinstance(probe, np.ndarray) and probe.ndim == 3:
-        out_channels = probe.shape[-1]
-    else:
-        return
-    if out_channels != model_channels:
-        raise ValueError(
-            f"Модель '{model_name}' ожидает {model_channels} канал(ов), "
-            f"но аугментация даёт {out_channels}. Передайте augmentation_fn, "
-            f"совместимый с числом каналов модели (для 1-канальных моделей — "
-            f"grayscale-пайплайн, например get_grayscale_imagenet_augmentation)."
-        )
-
-
-def resolve_augmentation(augmentation_fn, model_channels, verbose=False):
-    """Выбирает пайплайн аугментаций под число каналов модели.
-
-    1-канальные модели: датасет всегда отдаёт RGB, поэтому дефолтный пайплайн
-    даёт 3-канальные тензоры, которые stem такой модели не примет. Автоматически
-    переключаемся на grayscale-пайплайн (ToGray + Normalize с 1-канальными mean/std).
-    """
-    if model_channels == 1 and augmentation_fn is get_imagenet_encoder_augmentation:
-        if verbose:
-            print("Модель ожидает 1 канал — автоматически переключаюсь на "
-                  "grayscale-пайплайн аугментаций")
-        return get_grayscale_imagenet_augmentation
-    return augmentation_fn
-
-
-def identity_collate(my_batch):
-    return my_batch
-
-
-class LazyNet(FastModel):
+class LazyNet(OnnxExportMixin, InferenceMixin, FastModel):
     ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
     Работает со списками папок с изображениями и масками.
 
@@ -177,7 +133,6 @@ class LazyNet(FastModel):
         self.stratify_by_mask = stratify_by_mask
         self.min_pixels_threshold = min_pixels_threshold
         self.positive_weight = positive_weight
-
         if model is not None:
             self.model = model
         elif model_name is not None:
@@ -214,17 +169,13 @@ class LazyNet(FastModel):
         self.tile_pad_value = tile_pad_value
         self.tile_stitch_mode = tile_stitch_mode
 
-        # Выбор пайплайна аугментаций под число каналов модели
-        # (grayscale-костыль для 1-канальных моделей — в resolve_augmentation)
+        # Выбор пайплайна аугментаций под число каналов модели + проверка каналов
+        # (grayscale-адаптация для 1-канальных моделей — в lazy/augmentations.py)
         model_channels = get_model_in_channels(self.model)
-        aug_fn = resolve_augmentation(augmentation_fn, model_channels, self.verbose)
-        self.augmentation_fn = aug_fn
-        self.train_augmentation = aug_fn(phase='train', size=image_size)
-        self.val_augmentation = aug_fn(phase='valid', size=image_size)
-        # Нормализация для тайлового инференса: та же, что в val-аугментации обучения
-        self._tiled_mean, self._tiled_std = _norm_from_augmentation(self.val_augmentation)
-        _check_augmentation_channels(self.val_augmentation, model_channels,
-                                     self.model_name or 'custom')
+        (self.augmentation_fn, self.train_augmentation, self.val_augmentation,
+         (self._tiled_mean, self._tiled_std)) = build_augmentations(
+            augmentation_fn, model_channels, image_size,
+            model_name=self.model_name or 'custom', verbose=self.verbose)
 
         # 2. Данные: датасеты и лоадеры — делегировано SegmentationDataModule
         # (train/val-сплит, взвешенный сэмплер, тайлинг — вся сборка внутри модуля)
@@ -271,7 +222,6 @@ class LazyNet(FastModel):
 
         self.train_logs = None
         self._predictor = None
-
     # -- доступ к данным: делегировано SegmentationDataModule (self.data) --
     # атрибуты сохранены для обратной совместимости (тесты, внешний код)
 
@@ -358,72 +308,9 @@ class LazyNet(FastModel):
         if not os.path.exists(path):
             raise FileNotFoundError(f"Файл модели не найден: {path}")
 
-        # state_dict = torch.load(path, map_location=self.device)
         state_dict = safe_torch_load(path, self.device)
         self.model.load_state_dict(state_dict)
         self.model.to(self.device)
-        print(f'Веса загружены из {path}')
-
-    def export_to_onnx(
-            self,
-            onnx_path: PathArg = './lazy_data/models/model.onnx',
-            input_shape: tuple = None,
-            opset_version: int = 17,
-            dynamic_axes: dict = None
-    ):
-        """
-        Экспорт модели в ONNX формат.
-
-        Args:
-            onnx_path: Путь для сохранения ONNX модели
-            input_shape: Форма входного тензора (batch, channels, height, width).
-                По умолчанию выводится из self.image_size: (1, 3, H, W)
-            opset_version: Версия ONNX opset
-            dynamic_axes: Словарь для динамических осей (опционально)
-        """
-        if self.model is None:
-            raise RuntimeError("Модель не инициализирована. Невозможно выполнить экспорт.")
-
-        onnx_path = self._resolve(onnx_path)
-
-        if input_shape is None:
-            # Высоту/ширину берём из image_size, количество каналов по умолчанию 3
-            input_shape = (1, 3, self.image_size[0], self.image_size[1])
-
-        # Устанавливаем режим eval
-        self.model.eval()
-
-        # Создаем dummy input
-        dummy_input = torch.randn(input_shape).to(self.device)
-
-        # Определяем динамические оси (опционально)
-        if dynamic_axes is None:
-            dynamic_axes = {
-                'input': {},
-                'output': {}
-            }
-
-        # Создаем директорию если нужно
-        os.makedirs(os.path.dirname(onnx_path) or '.', exist_ok=True)
-
-        # Экспортируем в ONNX с отключенным Dynamo
-        torch.onnx.export(
-            self.model,
-            dummy_input,
-            onnx_path,
-            export_params=True,
-            opset_version=opset_version,
-            do_constant_folding=True,
-            input_names=['input'],
-            output_names=['output'],
-            dynamic_axes=dynamic_axes,
-            verbose=False,
-            dynamo=False
-        )
-
-        print(f"Модель успешно экспортирована в ONNX: {onnx_path}")
-        return onnx_path
-
     def fit(
             self,
             save_model_path: PathArg = './lazy_data/models/best_model.pth',
@@ -562,166 +449,6 @@ class LazyNet(FastModel):
             )
         else:
             raise FileNotFoundError(f"Файл модели не найден: {logs_path}")
-
-    # ------------------------------------------------------------------ инференс
-    # Вся логика инференса вынесена в SegmentationPredictor (fast_ml_tools/inference.py);
-    # методы ниже — совместимая обёртка над ним (сигнатуры сохранены).
-
-    @property
-    def predictor(self):
-        """Ленивый предиктор сегментации на основе текущей модели и настроек тайлинга."""
-        from fast_ml_tools.inference import SegmentationPredictor
-        if self._predictor is None:
-            self._predictor = SegmentationPredictor(
-                model=self.model,
-                device=self.device,
-                val_augmentation=self.val_augmentation,
-                tile_size=self.tile_size,
-                tile_stride=self.tile_stride,
-                tile_pad_value=self.tile_pad_value,
-                tile_stitch_mode=self.tile_stitch_mode,
-                tiled_mean=self._tiled_mean,
-                tiled_std=self._tiled_std,
-            )
-        return self._predictor
-
-    def _predict_mask(
-            self,
-            image_rgb: np.ndarray,
-            threshold: float = 0.5,
-            return_probabilities: bool = False,
-            class_idx: int = 0,
-            use_tiling: bool = None
-    ):
-        """(совместимость) → SegmentationPredictor.predict_array.
-
-        Returns:
-            tuple: (binary_mask, prob_map_resized | None, original_size)
-        """
-        return self.predictor.predict_array(
-            image_rgb=image_rgb,
-            threshold=threshold,
-            return_probabilities=return_probabilities,
-            class_idx=class_idx,
-            use_tiling=use_tiling,
-        )
-
-    def predict_single(
-            self,
-            image_path: PathArg,
-            threshold: float = 0.5,
-            visualize: bool = True,
-            save_concat_path: PathArg = None,
-            save_mask_path: PathArg = None,
-            save_overlay_path: PathArg = None,
-            overlay_color: tuple[int] = (0, 255, 0),
-            overlay_strength: float = 0.5,
-            use_tiling: bool = None,
-            return_probabilities: bool = False
-    ):
-        """Предсказание для одного изображения (делегирование предиктору)."""
-        return self.predictor.predict_path(
-            image_path=self._resolve(image_path),
-            threshold=threshold,
-            visualize=visualize,
-            save_concat_path=self._resolve(save_concat_path),
-            save_mask_path=self._resolve(save_mask_path),
-            save_overlay_path=self._resolve(save_overlay_path),
-            overlay_color=overlay_color,
-            overlay_strength=overlay_strength,
-            use_tiling=use_tiling,
-            return_probabilities=return_probabilities,
-        )
-
-    def predict_image(
-            self,
-            image_rgb: np.ndarray,
-            threshold: float = 0.5,
-            use_tiling: bool = None,
-            return_probabilities: bool = False
-    ):
-        """Предсказание для numpy array изображения (делегирование предиктору)."""
-        binary_mask, prob_map, _ = self.predictor.predict_array(
-            image_rgb=image_rgb,
-            threshold=threshold,
-            return_probabilities=True,
-            use_tiling=use_tiling,
-        )
-        if return_probabilities:
-            return binary_mask, prob_map
-        return binary_mask
-    def predict_folder(
-            self,
-            input_dir: PathArg,
-            output_dir: PathArg = './lazy_data/predictions/',
-            threshold: float = 0.5,
-            save_masks: bool = True,
-            save_concat: bool = True,
-            save_overlay: bool = True,
-            batch_size: int = 50,
-            num_workers: int = 2,
-            save_workers: int = 4,
-            mask_suffix: str = '_mask',
-            viz_suffix: str = '_viz',
-            overlay_suffix: str = '_overlay',
-            overlay_color: tuple[int] = (0, 255, 0),
-            overlay_strength: float = 0.5,
-            use_tiling: bool = None,
-    ):
-        """Пакетный инференс папки (делегирование предиктору)."""
-        return self.predictor.predict_folder(
-            input_dir=self._resolve(input_dir),
-            output_dir=self._resolve(output_dir),
-            threshold=threshold,
-            save_masks=save_masks,
-            save_concat=save_concat,
-            save_overlay=save_overlay,
-            batch_size=batch_size,
-            num_workers=num_workers,
-            save_workers=save_workers,
-            mask_suffix=mask_suffix,
-            viz_suffix=viz_suffix,
-            overlay_suffix=overlay_suffix,
-            overlay_color=overlay_color,
-            overlay_strength=overlay_strength,
-            use_tiling=use_tiling,
-        )
-
-    def visualize_heatmap_contours(
-            self,
-            image_path: PathArg,
-            min_threshold: float = 1e-5,
-            save_path: PathArg = None,
-            is_show: bool = True,
-            class_idx: int = 0
-    ):
-        """Визуализация контуров и диапазонов активации (делегирование предиктору)."""
-        return self.predictor.visualize_path(
-            image_path=self._resolve(image_path),
-            min_threshold=min_threshold,
-            save_path=self._resolve(save_path),
-            is_show=is_show,
-            class_idx=class_idx,
-        )
-
-    def visualize_folder_heatmaps(
-            self,
-            input_dir: PathArg,
-            output_dir: PathArg = './lazy_data/heatmap_viz/',
-            min_threshold: float = 1e-5,
-            class_idx: int = 0,
-            save_contours_only: bool = False
-    ):
-        """Пакетная визуализация тепловых карт (делегирование предиктору).
-
-        save_contours_only — исторический параметр, больше не используется.
-        """
-        return self.predictor.visualize_folder(
-            input_dir=self._resolve(input_dir),
-            output_dir=self._resolve(output_dir),
-            min_threshold=min_threshold,
-            class_idx=class_idx,
-        )
 
 
 # Современное имя задачи-сегментации (историческое LazyNet сохранено как alias

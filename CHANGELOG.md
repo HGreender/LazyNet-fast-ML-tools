@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (декомпозиция тяжёлых модулей)
+- **`lazy/lazy.py`** (729 → 456 строк): вспомогательная логика вынесена в
+  связные подмодули пакета `lazy/` — `augmentations.py` (подбор пайплайнов
+  аугментаций + `build_augmentations`), `onnx.py` (`OnnxExportMixin`),
+  `inference_api.py` (`InferenceMixin`: predict/visualize-делегаты).
+  Публичные имена (`_norm_from_augmentation`, `resolve_augmentation`,
+  `identity_collate`, `LazyNet`, `SegmentationNet`) реэкспортированы —
+  обратная совместимость сохранена.
+- **`ml/datasets/multi_dirs.py`** (640 → 52 строки, shim реэкспортов):
+  декомпозирован на `pairing.py` (сбор пар «изображение-маска»),
+  `crops.py` (тайлы/кропы), `base.py` (`TiledPairsDataset` — дедупликация
+  идентичных `__getitem__`/`set_epoch`/`__len__` у `MultiDirsDataset` и
+  `MultiDirsDatasetFromSamples`), `datasets.py`, `samplers.py`, `split.py`.
+  Дублирование логики сбора пар из папок (в `MultiDirsDataset` и
+  `create_train_val_datasets_from_multiple_dirs`) устранено.
+- **Окружения**: оставлено одно — `.venv` (uv); legacy `venv/` и `venv2/`
+  удалены.
+
 ### Changed (усиление после архитектурного ревью)
 - **Реестры**: явный контракт фабрик через метаданные `contract="ctx"` /
   `contract="legacy"` (приоритетнее эвристики сигнатуры); `overwrite=True`
