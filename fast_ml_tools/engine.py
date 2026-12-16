@@ -22,6 +22,7 @@ early stopping, сохранение чекпоинта, логирование 
 """
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -41,6 +42,8 @@ __all__ = [
     "EarlyStoppingCallback",
     "safe_torch_load",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 def safe_torch_load(path, device, *, weights_only: bool = True):
@@ -329,7 +332,7 @@ class Engine:
             except Exception as e:  # noqa: BLE001 — метрика не роняет обучение
                 # NaN вместо 0.0: ноль мог бы молча быть принят за реальное
                 # значение метрики (и исказить логи/решения по её основе)
-                print(f"Ошибка при вычислении метрики {name}: {e} (результат: NaN)")
+                logger.warning(f"Ошибка при вычислении метрики {name}: {e} (результат: NaN)")
                 result[name] = float("nan")
         return avg_loss, result
 
@@ -419,8 +422,8 @@ class Engine:
                 start_epoch = max(start_epoch, self.logger.epoch_logs.epochs[-1] + 1)
 
         if self.verbose:
-            print(f"Start training on {self.device} | "
-                  f"Epochs: {start_epoch + 1} -> {epochs}")
+            logger.info(f"Start training on {self.device} | "
+                        f"Epochs: {start_epoch + 1} -> {epochs}")
 
         for cb in self.callbacks:
             cb.on_train_start(self)
@@ -428,8 +431,8 @@ class Engine:
         for epoch in range(start_epoch, epochs):
             if self._early_stopping.should_stop:
                 if self.verbose:
-                    print(f"Early stopping triggered at epoch {epoch}. "
-                          f"Best Val Loss: {self.best_loss:.4f}")
+                    logger.info(f"Early stopping triggered at epoch {epoch}. "
+                                f"Best Val Loss: {self.best_loss:.4f}")
                 break
 
             self.current_epoch = epoch
@@ -459,7 +462,7 @@ class Engine:
             if self.verbose:
                 extra = " | ".join(f"{k}: {v:.4f}" for k, v in val_metrics.items())
                 line = f"Epoch {epoch + 1}/{epochs} | Train: {train_loss:.4f} | Val: {val_loss:.4f}"
-                print(f"{line} | {extra}" if extra else line)
+                logger.info(f"{line} | {extra}" if extra else line)
 
             if log_path:
                 self.logger.add_and_save_logs_json(
@@ -494,5 +497,5 @@ class Engine:
             cb.on_train_end(self)
 
         if self.verbose:
-            print(f"Training finished. Best Val Loss: {self.best_loss:.4f}")
+            logger.info(f"Training finished. Best Val Loss: {self.best_loss:.4f}")
         return {"best_loss": self.best_loss, "train_logs": self.logger.epoch_logs}

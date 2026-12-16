@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -363,18 +364,10 @@ def predict(weights: PathArg,
         net = load(task=task or "segmentation", weights=weights, model=model,
                    base_dir=base_dir, **overrides)
 
-    # Канон контракта FastModel: predict(); predict_folder — совместимый
-    # алиас для объектов, у которых predict не переопределён наследником
-    defines_predict = any(
-        "predict" in klass.__dict__
-        for klass in type(net).__mro__
-        if klass.__name__ != "FastModel"
-    )
-    if defines_predict:
-        return net.predict(input_dir, output_dir=output_dir,
-                           **(predict_kwargs or {}))
-    return net.predict_folder(input_dir, output_dir=output_dir,
-                              **(predict_kwargs or {}))
+    # Канон контракта FastModel: predict() — базовый класс делегирует
+    # в predict_folder(), если наследник не переопределил predict()
+    return net.predict(input_dir, output_dir=output_dir,
+                       **(predict_kwargs or {}))
 
 
 def from_config(config_path: PathArg, **overrides: Any):
@@ -386,6 +379,55 @@ def from_config(config_path: PathArg, **overrides: Any):
     """
     from fast_ml_tools.config import TrainConfig
     return TrainConfig.load(config_path).build(**overrides)
+
+
+@dataclass
+class RunResult:
+    """Результат ``fml.run()``: пути артефактов одного запуска.
+
+    Поддерживает dict-доступ для обратной совместимости:
+    ``result["model_path"]``, ``result.get("predictions")``,
+    ``"predictions" in result``; ``to_dict()`` — обычный dict.
+
+    Семантика ключей повторяет dict-результат до рефакторинга:
+    ``config_path``/``metadata_path`` присутствуют только при заданном
+    ``model_path``; ``predictions`` — если был задан ``test_dir``
+    (даже если ``predict()`` вернул ``None``; см. ``has_predictions``).
+    """
+
+    model_path: str | None = None
+    config_path: str | None = None
+    metadata_path: str | None = None
+    predictions: Any = None
+    has_predictions: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """Dict путей артефактов (семантика ключей как у dict-результата)."""
+        data: dict[str, Any] = {"model_path": self.model_path}
+        if self.model_path is not None:
+            data["config_path"] = self.config_path
+            data["metadata_path"] = self.metadata_path
+        if self.has_predictions or self.predictions is not None:
+            data["predictions"] = self.predictions
+        return data
+
+    def __getitem__(self, key: str) -> Any:
+        return self.to_dict()[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.to_dict().get(key, default)
+
+    def keys(self):
+        return self.to_dict().keys()
+
+    def items(self):
+        return self.to_dict().items()
+
+    def __contains__(self, key: object) -> bool:
+        return key in self.to_dict()
+
+    def __iter__(self):
+        return iter(self.to_dict())
 
 
 def run(data: PathArg,
@@ -424,21 +466,25 @@ def run(data: PathArg,
         **overrides: остальные параметры задачи (epochs, batch_size, ...).
 
     Returns:
-        Словарь путей артефактов: ``model_path``, ``config_path``,
+        :class:`RunResult` — пути артефактов: ``model_path``, ``config_path``,
         ``metadata_path`` (``run_metadata.json`` — итог обучения),
-        ``predictions`` (если задан ``test_dir``).
+        ``predictions`` (если задан ``test_dir``). Dict-доступ сохранён:
+        ``result["model_path"]``, ``"predictions" in result``.
     """
     net = train(data=data, task=task, model=model, loss=loss,
                 name=name, base_dir=base_dir, **overrides)
     net.fit(**(fit_kwargs or {}))
 
-    result: dict[str, Any] = {"model_path": getattr(net, "model_path", None)}
-    if result["model_path"] is not None:
-        model_dir = Path(os.fspath(result["model_path"])).parent
+    result = RunResult(model_path=getattr(net, "model_path", None))
+    if result.model_path is not None:
+        model_dir = Path(os.fspath(result.model_path)).parent
         config_path = model_dir / "run_config.json"
-        result["config_path"] = str(config_path) if config_path.exists() else None
+        if config_path.exists():
+            result.config_path = str(config_path)
         meta_path = model_dir / "run_metadata.json"
-        result["metadata_path"] = str(meta_path) if meta_path.exists() else None
+        if meta_path.exists():
+            result.metadata_path = str(meta_path)
     if test_dir is not None:
-        result["predictions"] = net.predict(test_dir, **(predict_kwargs or {}))
+        result.predictions = net.predict(test_dir, **(predict_kwargs or {}))
+        result.has_predictions = True
     return result

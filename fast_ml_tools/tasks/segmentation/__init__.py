@@ -8,7 +8,7 @@
 
 - ``net.py`` — ``SegmentationNet``: модель + данные + Engine;
 - ``augmentations.py`` — подбор пайплайнов аугментаций;
-- ``inference.py`` — ``InferenceMixin`` (predict/visualize-делегаты);
+- ``inference_mixin.py`` — ``InferenceMixin`` (predict/visualize-делегаты);
 - ``onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
 - ``optuna.py`` — ``SegmentationOptuna`` (поиск гиперпараметров, extras ``[tune]``).
 """

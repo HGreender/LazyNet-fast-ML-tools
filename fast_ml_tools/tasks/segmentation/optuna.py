@@ -1,6 +1,8 @@
 import gc
+import logging
 import os
 from pathlib import Path
+from typing import Any
 
 import optuna
 import torch
@@ -9,6 +11,8 @@ from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 from fast_ml_tools.tasks.segmentation.net import SegmentationNet
+
+logger = logging.getLogger(__name__)
 
 
 class SegmentationOptuna:
@@ -19,13 +23,13 @@ class SegmentationOptuna:
             train_mask_dirs: list[PathArg],
             mask_suffix: str | list[str] = "_mask",
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
-            image_size: tuple = (512, 512),
-            tile_size: int = None,
+            image_size: tuple[int, int] = (512, 512),
+            tile_size: int | None = None,
             tile_stride: int | float | None = None,
             tile_mode: str = "random",
 
             # --- Общие настройки ---
-            classes: list = ['target_class'],
+            classes: list[str] = ['target_class'],
             device_id: int = 0,
             num_workers: int = 0,
             epochs: int = 30,
@@ -34,7 +38,7 @@ class SegmentationOptuna:
             use_checkpoints: bool | None = None,
             train_ratio: float = 0.8,
             train_val_seed: int = 42,
-            base_dir: PathArg = None,
+            base_dir: PathArg | None = None,
 
             # --- Настройки балансировки (по умолчанию включены) ---
             stratify_by_mask: bool = True,
@@ -46,8 +50,8 @@ class SegmentationOptuna:
             # точка правды); дефолты-словари вычислялись при импорте до заполнения
             # реестров, поэтому здесь именно None.
             models_space: list = [None],
-            models_names_space: list = None,
-            losses_space: list = None,
+            models_names_space: list[str] | None = None,
+            losses_space: list[str] | None = None,
             lr_range: tuple = (5e-6, 5e-4),  # (min, max)
             wd_range: tuple = (1e-6, 1e-4),  # (min, max)
             batch_sizes: list = [8, 16, 32],
@@ -61,7 +65,7 @@ class SegmentationOptuna:
             # Параметры для Optuna
             study_name: str = "segmentation_seg",
             direction: str = "minimize",
-            factory: callable = None
+            factory: Any = None
     ):
         # Пути нормализуются здесь: str | Path → Path относительно base_dir
         self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
@@ -208,7 +212,7 @@ class SegmentationOptuna:
         )
 
         completed = len(self.study.get_trials(states=[optuna.trial.TrialState.COMPLETE]))
-        print(f"Study '{final_study_name}': {completed} completed trials loaded")
+        logger.info(f"Study '{final_study_name}': {completed} completed trials loaded")
 
         self.study.optimize(
             self._objective,
@@ -216,7 +220,7 @@ class SegmentationOptuna:
             catch=(ValueError, RuntimeError, torch.cuda.OutOfMemoryError)
         )
 
-        print(f"✅ Оптимизация завершена! Лучший результат: {self.study.best_value:.4f}")
+        logger.info(f"✅ Оптимизация завершена! Лучший результат: {self.study.best_value:.4f}")
         return self.study
 
     def delete_study(self, study_name: str | None = None):
@@ -225,26 +229,26 @@ class SegmentationOptuna:
         try:
             optuna.delete_study(study_name=name, storage=self.storage)
             self.study = None
-            print(f"🗑️ Study '{name}' удалён")
+            logger.info(f"🗑️ Study '{name}' удалён")
         except KeyError:
-            print(f"⚠️ Study '{name}' не найден")
+            logger.warning(f"⚠️ Study '{name}' не найден")
 
     def list_studies(self):
         """Отобразить все studies в хранилище с их статистикой"""
         try:
             study_names = optuna.get_all_study_names(storage=self.storage)
         except Exception as e:
-            print(f"❌ Не удалось прочитать хранилище: {e}")
+            logger.error(f"❌ Не удалось прочитать хранилище: {e}")
             return []
 
         if not study_names:
-            print("📭 В хранилище нет studies")
+            logger.info("📭 В хранилище нет studies")
             return []
 
         header = (f"\n{'Study Name':<25} {'Direction':<10} {'Complete':>8} "
                   f"{'Running':>7} {'Pruned':>6} {'Fail':>4} {'Total':>5} {'Best Value':>12}")
-        print(header)
-        print("─" * 95)
+        logger.info(header)
+        logger.info("─" * 95)
 
         studies_info = []
         for name in sorted(study_names):
@@ -282,7 +286,7 @@ class SegmentationOptuna:
             }
             studies_info.append(info)
 
-            print(
+            logger.info(
                 f"{info['name']:<25} "
                 f"{info['direction']:<10} "
                 f"{info['complete']:>8} "
@@ -293,7 +297,6 @@ class SegmentationOptuna:
                 f"{info['best_value']:>12}"
             )
 
-        print()
         return studies_info
 
     def get_best_params(self):

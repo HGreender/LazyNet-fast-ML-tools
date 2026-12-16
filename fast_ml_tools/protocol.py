@@ -44,14 +44,23 @@ class FastModel:
             f"{type(self).__name__} должен реализовать fit()")
 
     def predict(self, input_dir, output_dir=None, **kwargs):
-        """Пакетный предикт папки входных данных; реализует наследник.
+        """Пакетный предикт папки входных данных; канон контракта всех задач.
 
-        Канон контракта: ``fml.predict()`` и CLI зовут именно ``predict()``
-        (при его отсутствии — ``predict_folder()``), поэтому новая задача
-        автоматически получает «магию весов» и CLI без доп. кода.
+        Реализация по умолчанию делегирует в ``predict_folder()``, если
+        наследник его определил, — новая задача автоматически получает
+        ``predict()`` без доп. кода. Наследник может переопределить с
+        предметной сигнатурой (например, ``top_k`` для классификации).
+
+        Канон контракта: ``fml.predict()`` и CLI зовут именно ``predict()``.
         """
-        raise NotImplementedError(
-            f"{type(self).__name__} должен реализовать predict()")
+        predict_folder = getattr(self, "predict_folder", None)
+        if predict_folder is None:
+            raise NotImplementedError(
+                f"{type(self).__name__} должен реализовать predict() "
+                f"или predict_folder()")
+        if output_dir is None:
+            return predict_folder(input_dir, **kwargs)
+        return predict_folder(input_dir, output_dir=output_dir, **kwargs)
 
     # ------------------------------------------------------------------ пути
 

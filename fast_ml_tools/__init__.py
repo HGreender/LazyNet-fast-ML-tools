@@ -7,9 +7,12 @@
 Базовая установка требует только numpy+tqdm; полный стек доустанавливается
 extras'ами: ``pip install fast-ml-tools[seg]`` / ``[classify]`` / ``[all]``.
 """
+import logging
+
 from . import run_meta
 from ._version import __version__
 from .api import (
+    RunResult,
     available,
     from_config,
     info,
@@ -35,6 +38,32 @@ from .registry import (
 )
 from .tasks import TaskSpec
 
+# --- Логирование пакета -------------------------------------------------------
+# Все модули библиотеки логируют через дочерние логгеры "fast_ml_tools"
+# (fast_ml_tools.engine, fast_ml_tools.inference, ...). По умолчанию ставится
+# stderr-хендлер уровня INFO — прогресс обучения виден из коробки. Для
+# интеграции со своей системой логирования добавьте хендлер в этот логгер
+# или измените уровень: logging.getLogger("fast_ml_tools").setLevel(WARNING).
+logger = logging.getLogger("fast_ml_tools")
+if not logger.handlers:
+
+    class _StderrHandler(logging.StreamHandler):
+        """Хендлер, разрешающий sys.stderr в момент emit (friendly к pytest)."""
+
+        @property
+        def stream(self):
+            import sys
+            return sys.stderr
+
+        @stream.setter
+        def stream(self, value):
+            pass  # поток резолвится динамически; присваивание игнорируется
+
+    _handler = _StderrHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(_handler)
+logger.setLevel(logging.INFO)
+
 # Сторонние пакеты, объявившие entry point группы "fast_ml_tools",
 # регистрируют свои модели/лоссы/задачи автоматически
 discover_plugins()
@@ -47,6 +76,7 @@ __all__ = [
     'load',
     'predict',
     'run',
+    'RunResult',
     'from_config',
     'available',
     'info',
@@ -87,7 +117,7 @@ _LAZY_ATTRS = {
     "SegmentationOptuna": ("fast_ml_tools.tasks.segmentation.optuna", "SegmentationOptuna"),
     "SegmentationPredictor": ("fast_ml_tools.inference", "SegmentationPredictor"),
     "ClassificationNet": ("fast_ml_tools.tasks.classification", "ClassificationNet"),
-    "ClassDirsDataset": ("fast_ml_tools.tasks.classification", "ClassDirsDataset"),
+    "ClassDirsDataset": ("fast_ml_tools.ml.datasets.classification", "ClassDirsDataset"),
     "Engine": ("fast_ml_tools.engine", "Engine"),
 }
 

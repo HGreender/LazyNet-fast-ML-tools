@@ -7,6 +7,7 @@ predict_single / predict_folder / visualize_* устранено.
 from __future__ import annotations
 
 import gc
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -28,6 +29,8 @@ from fast_ml_tools.paths import PathArg
 from fast_ml_tools.visualization import create_overlay_cv2, show_segmentation
 
 VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
+
+logger = logging.getLogger(__name__)
 
 
 def identity_collate(my_batch):
@@ -72,8 +75,8 @@ class SegmentationPredictor:
                  tile_stride: int | float | None = None,
                  tile_pad_value: int = 0,
                  tile_stitch_mode: str = "mean",
-                 tiled_mean: list | None = None,
-                 tiled_std: list | None = None):
+                 tiled_mean: list[float] | None = None,
+                 tiled_std: list[float] | None = None):
         if model is None:
             raise RuntimeError("Модель не инициализирована. Невозможно выполнить предсказание.")
         self.model = model
@@ -154,7 +157,7 @@ class SegmentationPredictor:
                      save_concat_path: PathArg | None = None,
                      save_mask_path: PathArg | None = None,
                      save_overlay_path: PathArg | None = None,
-                     overlay_color: tuple = (0, 255, 0),
+                     overlay_color: tuple[int, ...] = (0, 255, 0),
                      overlay_strength: float = 0.5,
                      use_tiling: bool | None = None,
                      return_probabilities: bool = False):
@@ -170,7 +173,7 @@ class SegmentationPredictor:
         if save_mask_path:
             os.makedirs(os.path.dirname(save_mask_path) or '.', exist_ok=True)
             cv2.imwrite(save_mask_path, binary_mask * 255)
-            print(f'Mask saved to {save_mask_path}')
+            logger.info(f'Mask saved to {save_mask_path}')
 
         if save_overlay_path:
             try:
@@ -181,9 +184,9 @@ class SegmentationPredictor:
                     overlay_img = cv2.resize(overlay_img, (w, h))
                 os.makedirs(os.path.dirname(save_overlay_path) or '.', exist_ok=True)
                 cv2.imwrite(save_overlay_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
-                print(f'Overlay saved to {save_overlay_path}')
+                logger.info(f'Overlay saved to {save_overlay_path}')
             except Exception as ex:
-                print(f"Ошибка сохранения оверлея: {ex}")
+                logger.warning(f"Ошибка сохранения оверлея: {ex}")
 
         if visualize or save_concat_path:
             show_segmentation(image_rgb=image_rgb, binary_mask=binary_mask,
@@ -208,7 +211,7 @@ class SegmentationPredictor:
                        mask_suffix: str = '_mask',
                        viz_suffix: str = '_viz',
                        overlay_suffix: str = '_overlay',
-                       overlay_color: tuple = (0, 255, 0),
+                       overlay_color: tuple[int, ...] = (0, 255, 0),
                        overlay_strength: float = 0.5,
                        use_tiling: bool | None = None):
         """Пакетный инференс папки: маски, оверлеи и тройные конкаты."""
@@ -216,7 +219,7 @@ class SegmentationPredictor:
 
         all_files = _list_images(input_dir)
         if not all_files:
-            print(f"В папке {input_dir} не найдено изображений.")
+            logger.warning(f"В папке {input_dir} не найдено изображений.")
             return
 
         masks_dir = os.path.join(output_dir, 'masks') if save_masks else None
@@ -236,7 +239,9 @@ class SegmentationPredictor:
             collate_fn=identity_collate
         )
 
-        print(f"Обработка {len(all_files)} изображений (batch={batch_size}, save_workers={save_workers})...")
+        logger.info(
+            f"Обработка {len(all_files)} изображений (batch={batch_size}, save_workers={save_workers})..."
+        )
 
         executor = ThreadPoolExecutor(max_workers=save_workers)
         futures = []
@@ -259,14 +264,14 @@ class SegmentationPredictor:
                     if overlay_img.shape[:2] != (h, w):
                         overlay_img = cv2.resize(overlay_img, (w, h))
                 except Exception as ex:
-                    print(f"Ошибка создания оверлея {n}: {ex}")
+                    logger.warning(f"Ошибка создания оверлея {n}: {ex}")
 
             if save_overlay and overlays_dir and overlay_img is not None:
                 try:
                     save_path = os.path.join(overlays_dir, f"{n}{overlay_suffix}{e}")
                     cv2.imwrite(save_path, cv2.cvtColor(overlay_img, cv2.COLOR_RGB2BGR))
                 except Exception as ex:
-                    print(f"Ошибка сохранения оверлея {n}: {ex}")
+                    logger.warning(f"Ошибка сохранения оверлея {n}: {ex}")
 
             if save_concat and concat_dir and overlay_img is not None:
                 try:
@@ -278,7 +283,7 @@ class SegmentationPredictor:
                     save_path = os.path.join(concat_dir, f"{n}{viz_suffix}{e}")
                     cv2.imwrite(save_path, cv2.cvtColor(concat_result, cv2.COLOR_RGB2BGR))
                 except Exception as ex:
-                    print(f"Ошибка сохранения конката {n}: {ex}")
+                    logger.warning(f"Ошибка сохранения конката {n}: {ex}")
 
         with torch.no_grad():
             for batch in tqdm(inf_loader, desc="Processing"):
@@ -343,7 +348,7 @@ class SegmentationPredictor:
 
         executor.shutdown(wait=True)
         gc.collect()
-        print(f"Готово! Результаты в {output_dir}")
+        logger.info(f"Готово! Результаты в {output_dir}")
 
     # --------------------------------------------------------- контуры/heatmap
 
@@ -423,7 +428,7 @@ class SegmentationPredictor:
                 save_path = save_path.with_suffix('.png')
             os.makedirs(save_path.parent, exist_ok=True)
             cv2.imwrite(os.fspath(save_path), cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
-            print(f"Визуализация сохранена в {save_path}")
+            logger.info(f"Визуализация сохранена в {save_path}")
 
         if is_show:
             try:
@@ -452,10 +457,10 @@ class SegmentationPredictor:
 
         files = _list_images(input_dir)
         if not files:
-            print(f"В папке {input_dir} не найдено изображений.")
+            logger.warning(f"В папке {input_dir} не найдено изображений.")
             return
 
-        print(f"Начинаю пакетную обработку {len(files)} изображений...")
+        logger.info(f"Начинаю пакетную обработку {len(files)} изображений...")
 
         for img_path in tqdm(files, desc="Processing Heatmaps"):
             filename = os.path.basename(img_path)
@@ -469,6 +474,6 @@ class SegmentationPredictor:
                 cv2.imwrite(os.path.join(output_dir, f"{name}_viz{ext}"),
                             cv2.cvtColor(vis_img, cv2.COLOR_RGB2BGR))
             except Exception as e:
-                print(f"Ошибка при обработке {filename}: {e}")
+                logger.warning(f"Ошибка при обработке {filename}: {e}")
 
-        print(f"Готово! Результаты сохранены в {output_dir}")
+        logger.info(f"Готово! Результаты сохранены в {output_dir}")

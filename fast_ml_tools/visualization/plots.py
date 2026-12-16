@@ -1,15 +1,19 @@
+import logging
+
 import matplotlib.pyplot as plt
 import numpy as np
 
 from fast_ml_tools.logging import EpochsLogger
 from fast_ml_tools.models import EpochsData
 
+logger = logging.getLogger(__name__)
+
 
 def plot_epochs_data(
-        epoch_data: EpochsData = None,
+        epoch_data: EpochsData | None = None,
         logs_path='./logs/training_logs.json',
         show_metrics: bool = True,
-        metric_names: list[str] = None
+        metric_names: list[str] | None = None
 ):
     """
     Визуализация графиков обучения на одном изображении с двумя осями Y.
@@ -25,7 +29,7 @@ def plot_epochs_data(
     if epoch_logger.load_logs_json(logs_path):
         epoch_data = epoch_logger.epoch_logs
     elif epoch_data is None:
-        print("Не удалось загрузить логи для визуализации")
+        logger.warning("Не удалось загрузить логи для визуализации")
         return
 
 
@@ -35,7 +39,7 @@ def plot_epochs_data(
     metrics_list = epoch_data.metrics
 
     if not epochs:
-        print("Нет данных для построения графика")
+        logger.warning("Нет данных для построения графика")
         return
 
     # 2. Настройка фигуры и первой оси (Loss)
@@ -92,16 +96,16 @@ def plot_epochs_data(
 
     # 5. Вывод статистики в консоль
     best_idx = np.argmin(val_losses)
-    print("--- Best Loss ---")
-    print(f"Best Epoch: {epochs[best_idx]}")
-    print(f"Min Val Loss: {val_losses[best_idx]:.4f}")
+    logger.info("--- Best Loss ---")
+    logger.info(f"Best Epoch: {epochs[best_idx]}")
+    logger.info(f"Min Val Loss: {val_losses[best_idx]:.4f}")
 
     if show_metrics and metrics_list and names_to_plot:
-        print("\n--- Best Metrics ---")
+        logger.info("\n--- Best Metrics ---")
         for metric_name in names_to_plot:
             metric_values = [epoch_metrics.get(metric_name, np.nan) for epoch_metrics in metrics_list]
             valid_values = [v for v in metric_values if not np.isnan(v)]
             if valid_values:
                 best_val = max(valid_values)
                 best_epoch_idx = metric_values.index(best_val)
-                print(f"Max {metric_name}: {best_val:.4f} at Epoch {epochs[best_epoch_idx]}")
+                logger.info(f"Max {metric_name}: {best_val:.4f} at Epoch {epochs[best_epoch_idx]}")

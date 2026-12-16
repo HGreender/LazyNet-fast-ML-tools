@@ -6,8 +6,9 @@
 
 - ``augmentations.py`` — подбор пайплайнов аугментаций;
 - ``onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
-- ``inference.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
+- ``inference_mixin.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
 """
+import logging
 import os
 from pathlib import Path
 
@@ -24,13 +25,15 @@ from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from fast_ml_tools.protocol import FastModel
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
 from fast_ml_tools.tasks.segmentation.augmentations import build_augmentations
-from fast_ml_tools.tasks.segmentation.inference import InferenceMixin
+from fast_ml_tools.tasks.segmentation.inference_mixin import InferenceMixin
 from fast_ml_tools.tasks.segmentation.onnx import OnnxExportMixin
 from fast_ml_tools.visualization import plot_epochs_data
 
 # Дефолты параметров запуска — выводятся из SegmentationConfig
 # (единственный источник правды: дефолты конструктора не дублируются вручную)
 _CFG_DEFAULTS = segmentation_defaults()
+
+logger = logging.getLogger(__name__)
 
 
 class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
@@ -81,12 +84,12 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             # classes: мутабельный дефолт — None в сигнатуре, внутри конструктора
             # резолвится в копию дефолта из SegmentationConfig (общий список
             # между экземплярами не создаётся)
-            classes: list = None,
-            metric_names: list = _CFG_DEFAULTS["metric_names"],
+            classes: list[str] | None = None,
+            metric_names: list[str] | None = _CFG_DEFAULTS["metric_names"],
             stratify_by_mask: bool = _CFG_DEFAULTS["stratify_by_mask"],
             min_pixels_threshold: int = _CFG_DEFAULTS["min_pixels_threshold"],
             positive_weight: float = _CFG_DEFAULTS["positive_weight"],
-            base_dir: PathArg = None
+            base_dir: PathArg | None = None
     ):
         ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
         Работает со списками папок с изображениями и масками.
@@ -280,7 +283,7 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             loss_name: str,
             loss_class: type[nn.Module] | None,
             early_stopping_threshold: int,
-            metric_names: list = None
+            metric_names: list[str] | None = None
     ):
         """Вспомогательный метод для инициализации оптимизатора, scheduler и trainer"""
         self.optimizer = torch.optim.AdamW(
@@ -345,8 +348,8 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             self,
             save_model_path: PathArg = './fml_data/models/best_model.pth',
             save_logs_path: PathArg = './fml_data/logs/training_logs.json',
-            save_checkpoint_path: PathArg = None,
-            load_checkpoint_path: PathArg = None,
+            save_checkpoint_path: PathArg | None = None,
+            load_checkpoint_path: PathArg | None = None,
             auto_save_config: bool = True,
             auto_save_metadata: bool = True
     ):
@@ -388,7 +391,7 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
                 self.config.save(config_path)
             except Exception as e:
                 if self.verbose:
-                    print(f"Не удалось сохранить конфиг запуска: {e}")
+                    logger.warning(f"Не удалось сохранить конфиг запуска: {e}")
 
         # Автосохранение метаданных обучения рядом с весами (аудит запуска):
         # итог — best loss, метрики, длительность, версии, git-коммит
@@ -400,25 +403,21 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
                 save_run_metadata(self, meta_path, duration_sec=duration_sec)
             except Exception as e:
                 if self.verbose:
-                    print(f"Не удалось сохранить метаданные обучения: {e}")
+                    logger.warning(f"Не удалось сохранить метаданные обучения: {e}")
 
     def _config_params(self) -> dict:
         """Сериализуемые параметры запуска (единый контракт FastModel)."""
         return {name: getattr(self, name)
                 for name in _CONFIG_FIELDS if hasattr(self, name)}
 
-    def predict(self,
-                input_dir: PathArg,
-                output_dir: PathArg = './fml_data/predictions/',
-                **kwargs):
-        """Единый контракт FastModel: алиас ``predict_folder``."""
-        return self.predict_folder(input_dir, output_dir=output_dir, **kwargs)
+    # predict() наследуется от FastModel: базовый класс делегирует
+    # в predict_folder() (см. fast_ml_tools/protocol.py)
 
     def fit_with_optuna(
             self,
             trial,
             save_dir: PathArg = './optuna_trials',
-            epochs: int = None,
+            epochs: int | None = None,
             use_checkpoints: bool | None = None
     ):
         """
@@ -461,9 +460,9 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
     def draw_logs(
             self,
-            logs_path: PathArg = None,
+            logs_path: PathArg | None = None,
             show_metrics: bool = True,
-            metric_names: list[str] = None
+            metric_names: list[str] | None = None
     ):
         if metric_names is None:
             metric_names = self.metric_names

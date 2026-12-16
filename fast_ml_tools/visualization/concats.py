@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Объединение конкатов предсказаний моделей вертикально по именам файлов."""
 
+import logging
 from pathlib import Path
 
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 
 def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path) -> None:
@@ -21,7 +24,7 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
     for folder in input_folders:
         folder_path = Path(folder)
         if not folder_path.exists():
-            print(f"⚠️  Папка не найдена: {folder_path}")
+            logger.warning(f"⚠️  Папка не найдена: {folder_path}")
             continue
 
         image_extensions = {'.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.tif'}
@@ -33,10 +36,10 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
                 files_by_name[filename].append((file, folder_path.name))
 
     if not files_by_name:
-        print("❌ Не найдено файлов для объединения")
+        logger.warning("❌ Не найдено файлов для объединения")
         return
 
-    print(f"📁 Найдено {len(files_by_name)} уникальных имён файлов")
+    logger.info(f"📁 Найдено {len(files_by_name)} уникальных имён файлов")
 
     # Обрабатываем каждое имя файла
     merged_count = 0
@@ -49,7 +52,7 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
                 images.append(img)
 
             if len(images) < 2:
-                print(f"⚠️  Пропущен {filename}: только {len(images)} изображение")
+                logger.warning(f"⚠️  Пропущен {filename}: только {len(images)} изображение")
                 continue
 
             # Определяем общую ширину (берём максимальную)
@@ -83,12 +86,12 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
             output_path = output_folder / filename
             merged.save(output_path, quality=95)
             merged_count += 1
-            print(f"✅ {filename}: {merged.width}x{merged.height}")
+            logger.info(f"✅ {filename}: {merged.width}x{merged.height}")
 
         except Exception as e:
-            print(f"❌ Ошибка обработки {filename}: {e}")
+            logger.error(f"❌ Ошибка обработки {filename}: {e}")
 
-    print(f"\n📊 Объединено {merged_count} файлов")
+    logger.info(f"\n📊 Объединено {merged_count} файлов")
 
 
 # # Пример использования

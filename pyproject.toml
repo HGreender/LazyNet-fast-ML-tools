@@ -43,14 +43,6 @@ logging = [
     "sqlalchemy>=2.0.0",
 ]
 
-# Для разработки и тестов (tests/test_installation.py)
-dev = [
-    "loguru>=0.7.0",
-    "pytest>=8.0.0",
-    "ruff>=0.8.0",
-    "mypy>=1.13.0",
-]
-
 # Task-specific extras: группируют зависимости под конкретную задачу.
 # Каждый extras содержит полный стек для своей задачи (включая torch),
 # так как базовая установка намеренно лёгкая (numpy+tqdm).
@@ -84,7 +76,9 @@ all = [
     "fast-ml-tools[tune]",
 ]
 
-# uv: группа dev-зависимостей (PEP 735) — ставится вместе с extras:
+# uv: группа dev-зависимостей (PEP 735) — единственный источник dev-зависимостей
+# (дубль в `[project.optional-dependencies] dev` удалён как дедупликация).
+# Ставится вместе с extras:
 #   uv sync --extra seg --group dev   — окружение для разработки
 #   uv run pytest                     — тесты без ручной активации venv
 [dependency-groups]

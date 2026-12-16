@@ -12,10 +12,22 @@ TaskSpec + builder'ом + компактной спецификацией пов
 """
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 from fast_ml_tools.data_module import ClassificationDataModule
+
+# Датасет и аугментации живут в fast_ml_tools.ml (ресурсы, не зависящие от
+# задачи); здесь реэкспортированы для обратной совместимости — старый код
+# и тесты импортируют из fast_ml_tools.tasks.classification.
+from fast_ml_tools.ml.augmentations.for_classification import (
+    get_classification_augmentation,
+)
+from fast_ml_tools.ml.datasets.classification import (
+    VALID_EXTENSIONS,
+    ClassDirsDataset,  # noqa: F401 (ClassDirsDataset — re-export)
+)
 from fast_ml_tools.paths import PathArg, resolve_path
 from fast_ml_tools.protocol import FastModel
 from fast_ml_tools.registry import (
@@ -26,7 +38,7 @@ from fast_ml_tools.registry import (
 )
 from fast_ml_tools.tasks.base import TaskSpec
 
-VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -52,68 +64,6 @@ for _name in ("resnet18", "resnet50", "efficientnet_b0", "mobilenet_v3_small"):
 LOSS_REGISTRY.add("cross_entropy", "torch.nn:CrossEntropyLoss",
                   task="classification")
 
-
-# ---------------------------------------------------------------------------
-# Датасет
-# ---------------------------------------------------------------------------
-
-class ClassDirsDataset:
-    """Датасет классификации в формате ImageFolder: root/<class_name>/*.jpg.
-
-    Не наследуется от ``torch.utils.data.Dataset`` (маркерный базовый класс
-    не нужен: ``DataLoader`` принимает любой объект с ``__len__``/``__getitem__``),
-    чтобы модуль не импортировал torch на этапе импорта.
-    """
-
-    def __init__(self, root_dir: PathArg, transform=None):
-        self.root_dir = root_dir
-        self.transform = transform
-        self.classes = sorted(
-            d for d in os.listdir(root_dir)
-            if os.path.isdir(os.path.join(root_dir, d))
-        )
-        if not self.classes:
-            raise ValueError(f"В {root_dir} не найдено подпапок с классами")
-
-        self.samples: list[tuple[str, int]] = []
-        for cls_idx, cls_name in enumerate(self.classes):
-            cls_dir = os.path.join(root_dir, cls_name)
-            for f in sorted(os.listdir(cls_dir)):
-                if f.lower().endswith(VALID_EXTENSIONS):
-                    self.samples.append((os.path.join(cls_dir, f), cls_idx))
-
-        if not self.samples:
-            raise ValueError(f"В {root_dir} не найдено изображений")
-
-    def __len__(self) -> int:
-        return len(self.samples)
-
-    def __getitem__(self, idx: int):
-        import cv2
-        path, label = self.samples[idx]
-        img_cv = cv2.imread(path)
-        if img_cv is None:
-            raise FileNotFoundError(f"Не удалось прочитать изображение: {path}")
-        img_rgb = cv2.cvtColor(img_cv, cv2.COLOR_BGR2RGB)
-        if self.transform is not None:
-            # albumentations Compose: передаём image= и достаём результат по ключу
-            img_rgb = self.transform(image=img_rgb)['image']
-        return img_rgb, label
-
-
-def get_classification_augmentation(phase: str = 'train', size: tuple = (224, 224)):
-    """Аугментации классификации (ImageNet-нормализация); phase='valid' — без ауг."""
-    import albumentations as A
-    from albumentations.pytorch import ToTensorV2
-
-    MEAN = [0.485, 0.456, 0.406]
-    STD = [0.229, 0.224, 0.225]
-
-    transforms = [A.Resize(size[0], size[1])]
-    if phase == 'train':
-        transforms += [A.HorizontalFlip(p=0.5), A.VerticalFlip(p=0.1)]
-    transforms += [A.Normalize(mean=MEAN, std=STD), ToTensorV2()]
-    return A.Compose(transforms)
 
 # ---------------------------------------------------------------------------
 # Трейнер: компактная спецификация поверх генерик-движка Engine
@@ -172,14 +122,14 @@ class ClassificationNet(FastModel):
     task = "classification"
 
     def __init__(self,
-                 model_name: str = None,
-                 model=None,
-                 model_path: PathArg = None,
-                 loss_name: str = None,
-                 classes: list = None,
-                 train_dir: PathArg = None,
-                 val_dir: PathArg = None,
-                 image_size: tuple = (224, 224),
+                 model_name: str | None = None,
+                 model: Any = None,
+                 model_path: PathArg | None = None,
+                 loss_name: str | None = None,
+                 classes: list[str] | None = None,
+                 train_dir: PathArg | None = None,
+                 val_dir: PathArg | None = None,
+                 image_size: tuple[int, int] = (224, 224),
                  epochs: int = 10,
                  batch_size: int = 32,
                  lr: float = 1e-3,
@@ -188,7 +138,7 @@ class ClassificationNet(FastModel):
                  device_id: int = 0,
                  num_workers: int = 0,
                  verbose: bool = True,
-                 base_dir: PathArg = None,
+                 base_dir: PathArg | None = None,
                  seed: int | None = None,
                  amp: bool = False):
         import torch  # лениво: модуль лёгкий на импорте
@@ -250,7 +200,7 @@ class ClassificationNet(FastModel):
             from fast_ml_tools.engine import safe_torch_load
             self.model.load_state_dict(
                 safe_torch_load(model_path, self.device))
-            print(f'Веса загружены из {model_path}')
+            logger.info(f'Веса загружены из {model_path}')
 
         if self.model is not None and self.train_loader:
             self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=lr,
@@ -330,7 +280,7 @@ class ClassificationNet(FastModel):
                 self.config.save(config_path)
             except Exception as e:  # noqa: BLE001 — конфиг не роняет обучение
                 if self.verbose:
-                    print(f"Не удалось сохранить конфиг запуска: {e}")
+                    logger.warning(f"Не удалось сохранить конфиг запуска: {e}")
 
         # Автосохранение метаданных обучения рядом с весами (аудит запуска)
         if auto_save_metadata:
@@ -343,7 +293,7 @@ class ClassificationNet(FastModel):
                                   extra={"best_loss": float(best_loss)})
             except Exception as e:  # noqa: BLE001 — метаданные не роняют обучение
                 if self.verbose:
-                    print(f"Не удалось сохранить метаданные обучения: {e}")
+                    logger.warning(f"Не удалось сохранить метаданные обучения: {e}")
     def predict_image(self, image_rgb, top_k: int = 1):
         """[(class_name, prob), ...] для одного RGB-изображения."""
         import numpy as np
@@ -357,10 +307,8 @@ class ClassificationNet(FastModel):
         top_idx = np.argsort(probs)[::-1][:top_k]
         return [(self.classes[i] if self.classes else str(i), float(probs[i])) for i in top_idx]
 
-    def predict(self, input_dir: PathArg,
-                output_dir: PathArg = './fml_data/class_predictions/'):
-        """Единый контракт FastModel: алиас ``predict_folder``."""
-        return self.predict_folder(input_dir, output_dir=output_dir)
+    # predict() наследуется от FastModel: базовый класс делегирует
+    # в predict_folder() (см. fast_ml_tools/protocol.py)
 
     def predict_folder(self, input_dir: PathArg,
                        output_dir: PathArg = './fml_data/class_predictions/'):
@@ -388,7 +336,7 @@ class ClassificationNet(FastModel):
             writer = csv.DictWriter(f, fieldnames=["file", "class", "prob"])
             writer.writeheader()
             writer.writerows(rows)
-        print(f"Готово! Результаты в {out_csv}")
+        logger.info(f"Готово! Результаты в {out_csv}")
         return out_csv
 
 

@@ -1,7 +1,10 @@
 import json
+import logging
 import os
 
 from fast_ml_tools.models import EpochsData
+
+logger = logging.getLogger(__name__)
 
 
 class EpochsLogger:
@@ -71,15 +74,15 @@ class EpochsLogger:
 
             self.epoch_logs.metrics = normalized_metrics
 
-            print(f"Загружено {len(self.epoch_logs.epochs)} эпох из {path}")
+            logger.info(f"Загружено {len(self.epoch_logs.epochs)} эпох из {path}")
             return True
 
         except FileNotFoundError:
-            print(f"Файл логов не найден: {path}")
+            logger.warning(f"Файл логов не найден: {path}")
             return False
         except json.JSONDecodeError:
-            print(f"Ошибка чтения JSON: {path}")
+            logger.warning(f"Ошибка чтения JSON: {path}")
             return False
         except Exception as e:
-            print(f"Неожиданная ошибка при загрузке: {e}")
+            logger.error(f"Неожиданная ошибка при загрузке: {e}")
             return False

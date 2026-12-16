@@ -5,6 +5,9 @@
 историческими сигнатурами (``predict_single``/``predict_folder``/
 ``_predict_mask``/визуализации). Миксин требует ``self.model``,
 ``self.device``, настроек тайлинга и ``self._resolve()`` из ``FastModel``.
+
+Имя модуля — ``inference_mixin.py`` (а не ``inference.py``), чтобы избежать
+коллизии с ядровым модулем ``fast_ml_tools/inference.py``.
 """
 from __future__ import annotations
 
@@ -42,7 +45,7 @@ class InferenceMixin:
             threshold: float = 0.5,
             return_probabilities: bool = False,
             class_idx: int = 0,
-            use_tiling: bool = None
+            use_tiling: bool | None = None
     ):
         """(совместимость) → SegmentationPredictor.predict_array.
 
@@ -62,12 +65,12 @@ class InferenceMixin:
             image_path: PathArg,
             threshold: float = 0.5,
             visualize: bool = True,
-            save_concat_path: PathArg = None,
-            save_mask_path: PathArg = None,
-            save_overlay_path: PathArg = None,
-            overlay_color: tuple[int] = (0, 255, 0),
+            save_concat_path: PathArg | None = None,
+            save_mask_path: PathArg | None = None,
+            save_overlay_path: PathArg | None = None,
+            overlay_color: tuple[int, ...] = (0, 255, 0),
             overlay_strength: float = 0.5,
-            use_tiling: bool = None,
+            use_tiling: bool | None = None,
             return_probabilities: bool = False
     ):
         """Предсказание для одного изображения (делегирование предиктору)."""
@@ -87,7 +90,7 @@ class InferenceMixin:
             self,
             image_rgb: np.ndarray,
             threshold: float = 0.5,
-            use_tiling: bool = None,
+            use_tiling: bool | None = None,
             return_probabilities: bool = False
     ):
         """Предсказание для numpy array изображения (делегирование предиктору)."""
@@ -115,9 +118,9 @@ class InferenceMixin:
             mask_suffix: str = '_mask',
             viz_suffix: str = '_viz',
             overlay_suffix: str = '_overlay',
-            overlay_color: tuple[int] = (0, 255, 0),
+            overlay_color: tuple[int, ...] = (0, 255, 0),
             overlay_strength: float = 0.5,
-            use_tiling: bool = None,
+            use_tiling: bool | None = None,
     ):
         """Пакетный инференс папки (делегирование предиктору)."""
         return self.predictor.predict_folder(
@@ -142,7 +145,7 @@ class InferenceMixin:
             self,
             image_path: PathArg,
             min_threshold: float = 1e-5,
-            save_path: PathArg = None,
+            save_path: PathArg | None = None,
             is_show: bool = True,
             class_idx: int = 0
     ):

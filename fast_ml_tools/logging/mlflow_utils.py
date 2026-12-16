@@ -1,6 +1,9 @@
+import logging
 import os
 
 import mlflow
+
+logger = logging.getLogger(__name__)
 
 
 class MLflowManager:
@@ -27,8 +30,8 @@ class MLflowManager:
             mlflow.create_experiment(experiment_name)
 
         mlflow.set_experiment(experiment_name)
-        print(f"✅ MLflow initialized. Experiment: {experiment_name}")
-        print(f"📦 Artifacts will be stored in MinIO at {self.MLFLOW_S3_ENDPOINT_URL}")
+        logger.info(f"✅ MLflow initialized. Experiment: {experiment_name}")
+        logger.info(f"📦 Artifacts will be stored in MinIO at {self.MLFLOW_S3_ENDPOINT_URL}")
 
     def start_run(self, run_name=None, tags=None):
         """Контекстный менеджер для запуска эксперимента"""
