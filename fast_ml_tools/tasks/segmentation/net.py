@@ -8,12 +8,12 @@
 - ``onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
 - ``inference_mixin.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
 """
-import logging
 import os
 from pathlib import Path
 
 import torch
 import torch.nn as nn
+from loguru import logger
 
 from fast_ml_tools.config import _CONFIG_FIELDS, SegmentationConfig, segmentation_defaults
 from fast_ml_tools.data_module import SegmentationDataModule
@@ -33,7 +33,6 @@ from fast_ml_tools.visualization import plot_epochs_data
 # (единственный источник правды: дефолты конструктора не дублируются вручную)
 _CFG_DEFAULTS = segmentation_defaults()
 
-logger = logging.getLogger(__name__)
 
 
 class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):

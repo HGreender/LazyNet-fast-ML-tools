@@ -1,12 +1,9 @@
-import logging
-
 import matplotlib.pyplot as plt
 import numpy as np
+from loguru import logger
 
 from fast_ml_tools.logging import EpochsLogger
 from fast_ml_tools.models import EpochsData
-
-logger = logging.getLogger(__name__)
 
 
 def plot_epochs_data(

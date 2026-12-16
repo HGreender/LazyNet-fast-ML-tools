@@ -1,10 +1,9 @@
 import json
-import logging
 import os
 
-from fast_ml_tools.models import EpochsData
+from loguru import logger
 
-logger = logging.getLogger(__name__)
+from fast_ml_tools.models import EpochsData
 
 
 class EpochsLogger:

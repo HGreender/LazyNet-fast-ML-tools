@@ -4,10 +4,12 @@
 пакета — тяжёлые классы (``SegmentationNet``, ``SegmentationPredictor``,
 ``ClassificationNet``) подгружаются лениво через ``__getattr__`` (PEP 562).
 
-Базовая установка требует только numpy+tqdm; полный стек доустанавливается
+Базовая установка требует только numpy+tqdm+loguru; полный стек доустанавливается
 extras'ами: ``pip install fast-ml-tools[seg]`` / ``[classify]`` / ``[all]``.
 """
-import logging
+import sys
+
+from loguru import logger
 
 from . import run_meta
 from ._version import __version__
@@ -39,30 +41,19 @@ from .registry import (
 from .tasks import TaskSpec
 
 # --- Логирование пакета -------------------------------------------------------
-# Все модули библиотеки логируют через дочерние логгеры "fast_ml_tools"
-# (fast_ml_tools.engine, fast_ml_tools.inference, ...). По умолчанию ставится
-# stderr-хендлер уровня INFO — прогресс обучения виден из коробки. Для
-# интеграции со своей системой логирования добавьте хендлер в этот логгер
-# или измените уровень: logging.getLogger("fast_ml_tools").setLevel(WARNING).
-logger = logging.getLogger("fast_ml_tools")
-if not logger.handlers:
-
-    class _StderrHandler(logging.StreamHandler):
-        """Хендлер, разрешающий sys.stderr в момент emit (friendly к pytest)."""
-
-        @property
-        def stream(self):
-            import sys
-            return sys.stderr
-
-        @stream.setter
-        def stream(self, value):
-            pass  # поток резолвится динамически; присваивание игнорируется
-
-    _handler = _StderrHandler()
-    _handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(_handler)
-logger.setLevel(logging.INFO)
+# Все модули библиотеки используют синглтон loguru (from loguru import logger).
+# При импорте пакета ставится единый stderr-хендлер уровня INFO в формате
+# "{message}" — прогресс обучения виден из коробки. sys.stderr резолвится
+# в момент записи (friendly к pytest). ВНИМАНИЕ: logger.remove() сбрасывает
+# хендлеры, которые приложение настроило ДО импорта пакета — настраивайте
+# loguru после `import fast_ml_tools` или перенастраивайте хендлеры сами
+# (например: logger.remove(); logger.add(sys.stderr, level="WARNING")).
+logger.remove()
+logger.add(
+    lambda message: sys.stderr.write(message),
+    level="INFO",
+    format="{message}",
+)
 
 # Сторонние пакеты, объявившие entry point группы "fast_ml_tools",
 # регистрируют свои модели/лоссы/задачи автоматически

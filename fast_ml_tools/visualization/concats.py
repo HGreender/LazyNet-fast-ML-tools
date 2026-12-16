@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Объединение конкатов предсказаний моделей вертикально по именам файлов."""
 
-import logging
 from pathlib import Path
 
+from loguru import logger
 from PIL import Image
-
-logger = logging.getLogger(__name__)
 
 
 def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path) -> None:

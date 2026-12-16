@@ -12,13 +12,13 @@
 """
 from __future__ import annotations
 
-import logging
 import os
 from typing import Any
 
+from loguru import logger
+
 __all__ = ["DataModule", "SegmentationDataModule", "ClassificationDataModule"]
 
-logger = logging.getLogger(__name__)
 
 
 class DataModule:

@@ -22,10 +22,11 @@ early stopping, сохранение чекпоинта, логирование 
 """
 from __future__ import annotations
 
-import logging
 import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+
+from loguru import logger
 
 if TYPE_CHECKING:
     # только для аннотаций (модуль с `from __future__ import annotations`;
@@ -43,7 +44,6 @@ __all__ = [
     "safe_torch_load",
 ]
 
-logger = logging.getLogger(__name__)
 
 
 def safe_torch_load(path, device, *, weights_only: bool = True):

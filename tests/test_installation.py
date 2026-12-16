@@ -11,7 +11,7 @@ Smoke-тест: прогоняет проверки fast_ml_tools.check с ло�
     python tests/test_installation.py --verbose  # с полными трейсбеками
     pytest tests/test_installation.py            # режим pytest
 
-loguru опционален — без него используется стандартный logging.
+Логирование — loguru (базовая зависимость пакета).
 
 Код выхода: 0 — все проверки пройдены, 1 — есть ошибки.
 """

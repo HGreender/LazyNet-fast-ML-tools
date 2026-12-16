@@ -1,18 +1,16 @@
 import gc
-import logging
 import os
 from pathlib import Path
 from typing import Any
 
 import optuna
 import torch
+from loguru import logger
 
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 from fast_ml_tools.tasks.segmentation.net import SegmentationNet
-
-logger = logging.getLogger(__name__)
 
 
 class SegmentationOptuna:

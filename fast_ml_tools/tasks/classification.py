@@ -12,9 +12,10 @@ TaskSpec + builder'ом + компактной спецификацией пов
 """
 from __future__ import annotations
 
-import logging
 import os
 from typing import Any
+
+from loguru import logger
 
 from fast_ml_tools.data_module import ClassificationDataModule
 
@@ -37,9 +38,6 @@ from fast_ml_tools.registry import (
     ModelContext,
 )
 from fast_ml_tools.tasks.base import TaskSpec
-
-logger = logging.getLogger(__name__)
-
 
 # ---------------------------------------------------------------------------
 # Модели (fabrics) — регистрируются в MODEL_REGISTRY при импорте модуля

@@ -6,7 +6,7 @@ Smoke-проверка установки fast-ml-tools.
     fast-ml-check --verbose  # с полными трейсбеками ошибок
     python -m fast_ml_tools.check
 
-Логирование: loguru, если установлен, иначе стандартный logging.
+Логирование: loguru (базовая зависимость пакета).
 
 Что проверяется:
     1.  Импорт пакета, версия
@@ -32,67 +32,7 @@ import argparse
 import sys
 from pathlib import Path
 
-# --- Логирование: loguru, если доступен, иначе стандартный logging ---
-try:
-    from loguru import logger
-
-    _HAS_LOGURU = True
-except ImportError:
-    import logging
-
-    _HAS_LOGURU = False
-
-    class _FallbackLogger:
-        """Минимальная имитация API loguru (если loguru не установлен)."""
-
-        def __init__(self) -> None:
-            self._log = logging.getLogger("fast_ml_tools.check")
-            self._log.setLevel(logging.DEBUG)
-            self._log.propagate = False
-            handler = logging.StreamHandler(sys.stdout)
-            handler.setFormatter(
-                logging.Formatter("%(asctime)s | %(levelname)-8s | %(message)s",
-                                  datefmt="%H:%M:%S")
-            )
-            self._log.addHandler(handler)
-            self._file_sinks: set[str] = set()
-
-        def remove(self) -> None:
-            pass
-
-        def add(self, sink, level="INFO", format=None, rotation=None, encoding=None):
-            if isinstance(sink, (str, Path)):
-                key = str(sink)
-                if key in self._file_sinks:
-                    return
-                self._file_sinks.add(key)
-                file_handler = logging.FileHandler(key, encoding=encoding or "utf-8")
-                file_handler.setLevel(getattr(logging, str(level).upper(), logging.INFO))
-                file_handler.setFormatter(
-                    logging.Formatter("%(asctime)s | %(levelname)-8s | %(message)s")
-                )
-                self._log.addHandler(file_handler)
-            # консольный sink (sys.stdout) уже настроен в __init__
-
-        def debug(self, message, *args, **kwargs):
-            self._log.debug(message)
-
-        def info(self, message, *args, **kwargs):
-            self._log.info(message)
-
-        def warning(self, message, *args, **kwargs):
-            self._log.warning(message)
-
-        def success(self, message, *args, **kwargs):
-            self._log.info(message)
-
-        def error(self, message, *args, **kwargs):
-            self._log.error(message)
-
-        def exception(self, message, *args, **kwargs):
-            self._log.exception(message)
-
-    logger = _FallbackLogger()
+from loguru import logger
 
 
 def setup_logging(file_sink: str | Path | None = None) -> None:
@@ -106,9 +46,6 @@ def setup_logging(file_sink: str | Path | None = None) -> None:
     if file_sink is not None:
         Path(file_sink).parent.mkdir(parents=True, exist_ok=True)
         logger.add(file_sink, level="DEBUG", rotation="1 MB", encoding="utf-8")
-    if not _HAS_LOGURU:
-        logger.warning("loguru не установлен — используется стандартный logging "
-                       "(pip install loguru для цветного вывода)")
 
 
 # ---------------------------------------------------------------------------

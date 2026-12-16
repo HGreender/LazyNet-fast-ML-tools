@@ -22,6 +22,7 @@ authors = [
 dependencies = [
     "numpy>=1.26.4",
     "tqdm>=4.67.0",
+    "loguru>=0.7.0",
 ]
 
 # Консольные команды:
@@ -45,7 +46,7 @@ logging = [
 
 # Task-specific extras: группируют зависимости под конкретную задачу.
 # Каждый extras содержит полный стек для своей задачи (включая torch),
-# так как базовая установка намеренно лёгкая (numpy+tqdm).
+# так как базовая установка намеренно лёгкая (numpy+tqdm+loguru).
 seg = [
     "torch>=2.5.0",
     "opencv-python-headless>=4.10.0",
@@ -84,7 +85,6 @@ all = [
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
-    "loguru>=0.7.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
 ]

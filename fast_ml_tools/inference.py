@@ -7,7 +7,6 @@ predict_single / predict_folder / visualize_* устранено.
 from __future__ import annotations
 
 import gc
-import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,6 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from loguru import logger
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -30,7 +30,6 @@ from fast_ml_tools.visualization import create_overlay_cv2, show_segmentation
 
 VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tif')
 
-logger = logging.getLogger(__name__)
 
 
 def identity_collate(my_batch):

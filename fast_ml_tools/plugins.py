@@ -10,11 +10,10 @@ entry point группы ``fast_ml_tools`` в своём pyproject.toml::
 """
 from __future__ import annotations
 
-import logging
+from loguru import logger
 
 ENTRY_POINT_GROUP = "fast_ml_tools"
 
-logger = logging.getLogger(__name__)
 
 
 def discover_plugins() -> list[str]:
