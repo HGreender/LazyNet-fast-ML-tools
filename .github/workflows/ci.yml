@@ -23,5 +23,8 @@ jobs:
       - name: Lint (ruff)
         run: uv run ruff check fast_ml_tools tests
 
+      - name: Type check (mypy)
+        run: uv run mypy fast_ml_tools
+
       - name: Tests (pytest)
         run: uv run pytest -q
