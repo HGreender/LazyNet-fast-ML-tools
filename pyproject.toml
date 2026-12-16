@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "fast-ml-tools"
+name = "lazyvision"
 dynamic = ["version"]
 description = "Набор инструментов для быстрой разработки ML-решений"
 readme = "README.md"
@@ -13,12 +13,12 @@ authors = [
     {name = "Your Name", email = "your.email@example.com"}
 ]
 
-# Базовые зависимости — только то, что нужно для `import fast_ml_tools`
+# Базовые зависимости — только то, что нужно для `import lazyvision`
 # и реестров/фасада (лёгкое ядро). Тяжёлый стек (torch, cv2, smp, ...)
 # доустанавливается extras'ами под конкретную задачу:
-#   pip install fast-ml-tools[seg]      — сегментация
-#   pip install fast-ml-tools[classify] — классификация
-#   pip install fast-ml-tools[all]      — всё
+#   pip install lazyvision[seg]      — сегментация
+#   pip install lazyvision[classify] — классификация
+#   pip install lazyvision[all]      — всё
 dependencies = [
     "numpy>=1.26.4",
     "tqdm>=4.67.0",
@@ -26,18 +26,18 @@ dependencies = [
 ]
 
 # Консольные команды:
-#   fast-ml       — «кинул папку — получил результат» (train/predict/list/info)
-#   fast-ml-check — smoke-проверка установки (fast_ml_tools/check.py)
+#   lazyvision       — «кинул папку — получил результат» (train/predict/list/info)
+#   lazyvision-check — smoke-проверка установки (lazyvision/check.py)
 [project.scripts]
-fast-ml = "fast_ml_tools.cli:main"
-fast-ml-check = "fast_ml_tools.check:main"
+lazyvision = "lazyvision.cli:main"
+lazyvision-check = "lazyvision.check:main"
 
 [tool.hatch.version]
-path = "fast_ml_tools/_version.py"
+path = "lazyvision/_version.py"
 
 [project.optional-dependencies]
 # Логирование: mlflow импортируется только в logging.mlflow_utils
-# и не требуется для базового `import fast_ml_tools`
+# и не требуется для базового `import lazyvision`
 logging = [
     "mlflow>=3.0.0",
     "boto3>=1.35.0",
@@ -71,10 +71,10 @@ tune = [
 
 # Полный набор
 all = [
-    "fast-ml-tools[logging]",
-    "fast-ml-tools[seg]",
-    "fast-ml-tools[classify]",
-    "fast-ml-tools[tune]",
+    "lazyvision[logging]",
+    "lazyvision[seg]",
+    "lazyvision[classify]",
+    "lazyvision[tune]",
 ]
 
 # uv: группа dev-зависимостей (PEP 735) — единственный источник dev-зависимостей
@@ -90,7 +90,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["fast_ml_tools"]
+packages = ["lazyvision"]
 
 [tool.ruff]
 # 110 — фактическая длина строк кодовой базы (при 88 — 214 нарушений в
@@ -99,7 +99,7 @@ line-length = 110
 target-version = "py310"
 
 [tool.ruff.lint]
-# Явный набор правил (CI: `ruff check fast_ml_tools tests`).
+# Явный набор правил (CI: `ruff check lazyvision tests`).
 # Опущены намеренно: PLR/BLE/SIM/C4/PYE/TRY/S/EXE — слишком opinionated
 # для текущей кодовой базы; noqa-комментарии под них оставлены в коде
 # как документация намерения (поэтому RUF100 в ignore).
@@ -118,7 +118,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # check.py — smoke-проверка: импорты намеренно «неиспользуемы» (проверяется
 # сам факт импортируемости подмодулей)
-"fast_ml_tools/check.py" = ["F401"]
+"lazyvision/check.py" = ["F401"]
 
 [tool.mypy]
 python_version = "3.10"

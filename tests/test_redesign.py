@@ -7,9 +7,9 @@ import pytest
 import torch
 import torch.nn as nn
 
-import fast_ml_tools as fml
-from fast_ml_tools.engine import Callback, Engine
-from fast_ml_tools.registry import MODEL_REGISTRY, ModelContext
+import lazyvision as lv
+from lazyvision.engine import Callback, Engine
+from lazyvision.registry import MODEL_REGISTRY, ModelContext
 
 
 def _make_seg_dataset(root, n=4, size=(32, 32)):
@@ -32,15 +32,15 @@ def _make_seg_dataset(root, n=4, size=(32, 32)):
 # ---------------------------------------------------------------------------
 
 def test_magic_predict_restores_task_from_config(tmp_path):
-    """fml.predict без task/model — по run_config.json рядом с весами."""
+    """lv.predict без task/model — по run_config.json рядом с весами."""
 
-    @fml.register_model("redesign_magic_conv", task="segmentation")
+    @lv.register_model("redesign_magic_conv", task="segmentation")
     def tiny_conv(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
     img_dir, mask_dir = _make_seg_dataset(tmp_path / "data")
-    net = fml.train(task="segmentation", model="redesign_magic_conv", loss="dice_bce",
+    net = lv.train(task="segmentation", model="redesign_magic_conv", loss="dice_bce",
                     train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                     image_size=(32, 32), epochs=1, batch_size=2,
                     device_id=-1, num_workers=0, verbose=False)
@@ -60,7 +60,7 @@ def test_magic_predict_restores_task_from_config(tmp_path):
         cv2.imwrite(str(new_input / f"n_{i}.png"), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
 
     out_dir = tmp_path / "out"
-    fml.predict(weights=str(weights), input_dir=str(new_input), output_dir=str(out_dir),
+    lv.predict(weights=str(weights), input_dir=str(new_input), output_dir=str(out_dir),
                 predict_kwargs={"batch_size": 2, "num_workers": 0,
                                 "save_overlay": False, "save_concat": False})
     assert (out_dir / "masks").is_dir()
@@ -74,7 +74,7 @@ def test_magic_predict_restores_task_from_config(tmp_path):
 def test_model_task_mismatch_raises_early():
     """Модель классификации + задача сегментации -> ошибка до обучения."""
     with pytest.raises(ValueError):
-        fml.train(task="segmentation", model="resnet18")
+        lv.train(task="segmentation", model="resnet18")
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +82,7 @@ def test_model_task_mismatch_raises_early():
 # ---------------------------------------------------------------------------
 
 def test_info_returns_metadata():
-    info = fml.info("efficientnetb4_unet")
+    info = lv.info("efficientnetb4_unet")
     assert info["task"] == "segmentation"
     assert info["in_channels"] == 3
     assert "pretrained" in info
@@ -91,14 +91,14 @@ def test_info_returns_metadata():
 
 def test_declarative_string_factory_resolves():
     """Строковая фабрика 'module:attr' резолвится лениво и создаёт объект."""
-    loss_fn = fml.LOSS_REGISTRY.create("cross_entropy")
+    loss_fn = lv.LOSS_REGISTRY.create("cross_entropy")
     assert isinstance(loss_fn, nn.CrossEntropyLoss)
 
 
 def test_factory_ctx_contract():
     """Новый контракт factory(ctx): контекст доходит до фабрики."""
 
-    @fml.register_model("redesign_ctx_model", task="segmentation", in_channels=3)
+    @lv.register_model("redesign_ctx_model", task="segmentation", in_channels=3)
     def ctx_factory(ctx: ModelContext):
         return nn.Conv2d(ctx.in_channels or 3, ctx.n_classes, kernel_size=1)
 
@@ -124,7 +124,7 @@ def test_classification_uses_registry_loss(tmp_path):
             cv2.imwrite(str(root / cls / f"{cls}_{i}.png"),
                         cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
 
-    net = fml.ClassificationNet(model_name="mobilenet_v3_small", loss_name="cross_entropy",
+    net = lv.ClassificationNet(model_name="mobilenet_v3_small", loss_name="cross_entropy",
                                 train_dir=str(root), image_size=(32, 32), epochs=1,
                                 batch_size=2, device_id=-1, num_workers=0, verbose=False)
     assert isinstance(net.loss_fn, nn.CrossEntropyLoss)
@@ -168,7 +168,7 @@ def test_engine_custom_callback_receives_epochs(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_cli_list_runs(capsys):
-    from fast_ml_tools.cli import main
+    from lazyvision.cli import main
     code = main(["list", "model", "--task", "classification"])
     out = capsys.readouterr().out
     assert code == 0
@@ -176,7 +176,7 @@ def test_cli_list_runs(capsys):
 
 
 def test_cli_info_runs(capsys):
-    from fast_ml_tools.cli import main
+    from lazyvision.cli import main
     code = main(["info", "efficientnetb4_unet"])
     out = capsys.readouterr().out
     assert code == 0

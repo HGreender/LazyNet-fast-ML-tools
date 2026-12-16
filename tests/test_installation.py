@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Smoke-тест: прогоняет проверки fast_ml_tools.check с логированием в файл.
+Smoke-тест: прогоняет проверки lazyvision.check с логированием в файл.
 
-Сама логика проверок — в пакете (fast_ml_tools/check.py), здесь только:
+Сама логика проверок — в пакете (lazyvision/check.py), здесь только:
     - запись логов в logs/test_installation.log (папка в .gitignore)
     - точка входа для pytest
 
@@ -19,8 +19,8 @@ Smoke-тест: прогоняет проверки fast_ml_tools.check с ло�
 import sys
 from pathlib import Path
 
-from fast_ml_tools.check import main as check_main
-from fast_ml_tools.check import run_checks, setup_logging
+from lazyvision.check import main as check_main
+from lazyvision.check import run_checks, setup_logging
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOG_FILE = PROJECT_ROOT / "logs" / "test_installation.log"

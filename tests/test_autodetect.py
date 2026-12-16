@@ -3,8 +3,8 @@ import cv2
 import numpy as np
 import pytest
 
-import fast_ml_tools as fml
-from fast_ml_tools.data import DataSpec, detect_data
+import lazyvision as lv
+from lazyvision.data import DataSpec, detect_data
 
 
 def _write_img(path, size=16):
@@ -88,25 +88,25 @@ def test_detect_missing_dir(tmp_path):
 
 
 def test_train_with_data_folder_classification(image_folder):
-    """fml.train(data=...) — ImageFolder определяется и обучается автоматически."""
-    net = fml.train(data=str(image_folder), model="mobilenet_v3_small",
+    """lv.train(data=...) — ImageFolder определяется и обучается автоматически."""
+    net = lv.train(data=str(image_folder), model="mobilenet_v3_small",
                     image_size=(16, 16), epochs=1, batch_size=2,
                     device_id=-1, num_workers=0, verbose=False)
-    assert isinstance(net, fml.ClassificationNet)
+    assert isinstance(net, lv.ClassificationNet)
     assert net.classes == ["cats", "dogs"]
 
 
 def test_train_with_data_folder_segmentation(seg_suffix, tmp_path):
-    """fml.train(data=...) — img+mask суффиксом определяется как сегментация."""
+    """lv.train(data=...) — img+mask суффиксом определяется как сегментация."""
     import torch.nn as nn
 
-    @fml.register_model("proto_tiny_conv")
+    @lv.register_model("proto_tiny_conv")
     def tiny_conv(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
-    net = fml.train(data=str(seg_suffix), model="proto_tiny_conv", loss="dice_bce",
+    net = lv.train(data=str(seg_suffix), model="proto_tiny_conv", loss="dice_bce",
                     image_size=(16, 16), epochs=1, batch_size=2,
                     device_id=-1, num_workers=0, verbose=False)
-    assert isinstance(net, fml.SegmentationNet)
+    assert isinstance(net, lv.SegmentationNet)
     assert net.mask_suffix == "_mask"

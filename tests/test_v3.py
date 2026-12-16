@@ -1,5 +1,5 @@
 """Тесты возможностей V3: Engine v2, контракт FastModel, TaskSpec.defaults,
-реестр детекторов форматов, SegmentationConfig, fml.run(), SegmentationNet.
+реестр детекторов форматов, SegmentationConfig, lv.run(), SegmentationNet.
 """
 from pathlib import Path
 
@@ -7,10 +7,10 @@ import pytest
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-import fast_ml_tools as fml
-from fast_ml_tools.engine import BatchHandler, Engine
-from fast_ml_tools.protocol import FastModel
-from fast_ml_tools.tasks import TaskSpec
+import lazyvision as lv
+from lazyvision.engine import BatchHandler, Engine
+from lazyvision.protocol import FastModel
+from lazyvision.tasks import TaskSpec
 
 # ---------------------------------------------------------------------- Engine v2
 
@@ -107,21 +107,21 @@ def test_task_spec_defaults_merge():
         captured.update(kwargs)
         return object()
 
-    fml.register_task("v3_demo_task")(TaskSpec(
+    lv.register_task("v3_demo_task")(TaskSpec(
         name="v3_demo_task", builder=builder,
         defaults={"epochs": 3, "lr": 0.5}))
 
-    fml.train(task="v3_demo_task")
+    lv.train(task="v3_demo_task")
     assert captured["epochs"] == 3
     assert captured["lr"] == 0.5
 
-    fml.train(task="v3_demo_task", epochs=7)
+    lv.train(task="v3_demo_task", epochs=7)
     assert captured["epochs"] == 7  # override приоритетнее defaults
 # ---------------------------------------------------------------------- детекторы форматов
 
 def test_custom_detector_priority(tmp_path):
     """Зарегистрированный детектор с высшим приоритетом побеждает встроенные."""
-    from fast_ml_tools.data import (
+    from lazyvision.data import (
         DataSpec,
         FormatDetector,
         detect_data,
@@ -146,15 +146,15 @@ def test_custom_detector_priority(tmp_path):
     assert spec.params == {"ok": True}
 
 
-# ---------------------------------------------------------------------- fml.run()
+# ---------------------------------------------------------------------- lv.run()
 
 def test_fml_run_e2e(tmp_path, monkeypatch):
-    """fml.run(): train → fit → predict одной строкой; артефакты в runs/<name>/."""
+    """lv.run(): train → fit → predict одной строкой; артефакты в runs/<name>/."""
     import cv2
     import numpy as np
     import torch.nn as nn
 
-    @fml.register_model("v3_run_unet")
+    @lv.register_model("v3_run_unet")
     def v3_run_unet(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.Conv2d(8, n, 1))
@@ -172,7 +172,7 @@ def test_fml_run_e2e(tmp_path, monkeypatch):
         cv2.imwrite(str(masks / f"img_{i}.png"), mask)
 
     monkeypatch.chdir(tmp_path)
-    result = fml.run(str(data), name="exp1", test_dir=str(imgs),
+    result = lv.run(str(data), name="exp1", test_dir=str(imgs),
                      model="v3_run_unet", loss="dice_bce",
                      image_size=(64, 64), epochs=1, batch_size=2,
                      device_id=-1, num_workers=0, verbose=False)
@@ -185,7 +185,7 @@ def test_fml_run_e2e(tmp_path, monkeypatch):
 
 def test_cli_run_parser():
     """CLI: субкоманда run с --name/--test-dir парсится."""
-    from fast_ml_tools.cli import build_parser
+    from lazyvision.cli import build_parser
 
     args = build_parser().parse_args(
         ["run", "data/", "--name", "exp", "--test-dir", "test/", "--epochs", "2"])

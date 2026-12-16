@@ -2,7 +2,7 @@
 
 Публичный API принимает пути как строками, так и pathlib.Path; относительные
 пути резолвятся относительно base_dir. Здесь проверяются и сама утилита
-resolve_path, и сквозное поведение SegmentationNet / fml.train / fml.predict.
+resolve_path, и сквозное поведение SegmentationNet / lv.train / lv.predict.
 """
 import json
 
@@ -11,10 +11,10 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-import fast_ml_tools as fml
-from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.paths import resolve_path, resolve_path_list
-from fast_ml_tools.tasks.segmentation import SegmentationNet
+import lazyvision as lv
+from lazyvision.config import TrainConfig
+from lazyvision.paths import resolve_path, resolve_path_list
+from lazyvision.tasks.segmentation import SegmentationNet
 
 
 class TinySegModel(nn.Module):
@@ -131,12 +131,12 @@ class TestSegmentationNetPaths:
         assert net.model_path == tmp_path / "models" / "best.pth"
 
 
-# ------------------------------------------------------------------ фасад fml
+# ------------------------------------------------------------------ фасад lv
 
 class TestFacadePaths:
     def test_train_with_base_dir(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = fml.train(task="segmentation", model=TinySegModel(), loss="dice_bce",
+        net = lv.train(task="segmentation", model=TinySegModel(), loss="dice_bce",
                         base_dir=tmp_path,
                         train_img_dirs=["imgs"], train_mask_dirs=["masks"],
                         image_size=(32, 32), epochs=1, batch_size=2,
@@ -145,13 +145,13 @@ class TestFacadePaths:
         assert net.train_img_dirs == [tmp_path / "imgs"]
 
     def test_predict_with_base_dir(self, tmp_path):
-        """Ключевой сценарий пользователя: fml.predict без os.path.join."""
+        """Ключевой сценарий пользователя: lv.predict без os.path.join."""
         img_dir, _ = _make_tiny_dataset(tmp_path)
         weights = tmp_path / "models" / "best_model.pth"
         weights.parent.mkdir(parents=True)
         torch.save(TinySegModel().state_dict(), weights)
 
-        fml.predict(weights="models/best_model.pth",
+        lv.predict(weights="models/best_model.pth",
                     input_dir="imgs",
                     output_dir="predictions",
                     model=TinySegModel(),
@@ -169,7 +169,7 @@ class TestFacadePaths:
         weights = tmp_path / "best_model.pth"
         torch.save(TinySegModel().state_dict(), weights)
 
-        fml.predict(weights=weights,
+        lv.predict(weights=weights,
                     input_dir=img_dir,
                     output_dir=tmp_path / "out",
                     model=TinySegModel(),
@@ -181,7 +181,7 @@ class TestFacadePaths:
         weights = tmp_path / "w" / "best.pth"
         weights.parent.mkdir(parents=True)
         torch.save(TinySegModel().state_dict(), weights)
-        net = fml.load(weights="w/best.pth", model=TinySegModel(),
+        net = lv.load(weights="w/best.pth", model=TinySegModel(),
                        base_dir=tmp_path, device_id=-1, verbose=False)
         assert net.model_path == weights
 

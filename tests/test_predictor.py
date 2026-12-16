@@ -5,8 +5,8 @@ import pytest
 import torch
 import torch.nn as nn
 
-from fast_ml_tools.inference import SegmentationPredictor
-from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
+from lazyvision.inference import SegmentationPredictor
+from lazyvision.ml.augmentations import get_imagenet_encoder_augmentation
 
 
 class TinySegModel(nn.Module):

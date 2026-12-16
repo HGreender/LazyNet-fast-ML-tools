@@ -12,8 +12,8 @@ from dataclasses import fields
 
 import pytest
 
-from fast_ml_tools.config import SegmentationConfig, segmentation_defaults
-from fast_ml_tools.tasks.segmentation import SegmentationNet
+from lazyvision.config import SegmentationConfig, segmentation_defaults
+from lazyvision.tasks.segmentation import SegmentationNet
 
 
 def test_all_config_fields_exist_in_segmentationnet_signature():

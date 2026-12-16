@@ -1,5 +1,5 @@
 """Тесты обнаружения плагинов через entry points."""
-from fast_ml_tools.plugins import ENTRY_POINT_GROUP, discover_plugins
+from lazyvision.plugins import ENTRY_POINT_GROUP, discover_plugins
 
 
 def test_discover_plugins_returns_list():
@@ -10,11 +10,11 @@ def test_discover_plugins_returns_list():
 
 
 def test_entry_point_group_name():
-    assert ENTRY_POINT_GROUP == "fast_ml_tools"
+    assert ENTRY_POINT_GROUP == "lazyvision"
 
 
 def test_registered_models_still_available_after_plugin_scan():
     """Обнаружение плагинов не должно ломать уже зарегистрированные модели."""
-    import fast_ml_tools as fml
+    import lazyvision as lv
     # встроенные модели должны остаться доступными после скана плагинов
-    assert len(fml.available("model")) > 0
+    assert len(lv.available("model")) > 0

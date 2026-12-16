@@ -1,4 +1,4 @@
-# fast-ml-tools
+# lazyvision
 
 Набор инструментов для быстрой разработки ML-решений по принципу
 **«кинул папки → выбрал задачу и модель → получил результат»**.
@@ -21,61 +21,61 @@ pip install -e ".[all]"     # всё сразу
 ```bash
 uv sync --extra seg --group dev   # окружение + стек сегментации + pytest
 uv run pytest                     # тесты без ручной активации venv
-uv run fast-ml run data/          # CLI внутри проектного окружения
+uv run lazyvision run data/          # CLI внутри проектного окружения
 ```
 
 Лок-файл — `uv.lock` (обновить: `uv lock`). Dev-зависимости объявлены
 в `[dependency-groups]` `pyproject.toml` (PEP 735).
 
-`import fast_ml_tools` не тянет torch/cv2 — тяжёлые классы подгружаются
+`import lazyvision` не тянет torch/cv2 — тяжёлые классы подгружаются
 лениво при первом использовании, поэтому реестры и фасад доступны даже
 без установленного ML-стека.
 
-Проверка установки: `fast-ml-check` (или `python -m fast_ml_tools.check`).
+Проверка установки: `lazyvision-check` (или `python -m lazyvision.check`).
 
 ## Быстрый старт
 
 ### «Кинул папку» — без ручного декларирования формата
 
 ```python
-import fast_ml_tools as fml
+import lazyvision as lv
 
 # библиотека сама определяет задачу и параметры по структуре папки:
 #   root/<class>/*.jpg          → classification (ImageFolder)
 #   root/imgs/ + root/masks/    → segmentation
 #   root/img.jpg + img_mask.jpg → segmentation (суффикс масок)
-net = fml.train("data/")
+net = lv.train("data/")
 net.fit()
 ```
 
 ### Одна строка: «кинул папку и ушёл»
 
 ```python
-import fast_ml_tools as fml
+import lazyvision as lv
 
 # train → fit → predict(test_dir) одной командой; артефакты в runs/exp1/
-result = fml.run("data/", name="exp1", test_dir="test/")
+result = lv.run("data/", name="exp1", test_dir="test/")
 # {'model_path': ..., 'config_path': ..., 'metadata_path': ..., 'predictions': ...}
 ```
 
-### Командная строка `fast-ml` — без кода вообще
+### Командная строка `lazyvision` — без кода вообще
 
 ```bash
-fast-ml run data/ --name exp1 --test-dir test/   # train → fit → predict одной командой
-fast-ml train data/                       # задача и формат определяются автоматически
-fast-ml train data/ --task segmentation --model efficientnetb4_unet --epochs 10
-fast-ml predict runs/best.pth new_images/ out/   # задача — из run_config.json рядом с весами
-fast-ml list model --task classification  # что доступно
-fast-ml info efficientnetb4_unet          # метаданные: task, in_channels, pretrained
+lazyvision run data/ --name exp1 --test-dir test/   # train → fit → predict одной командой
+lazyvision train data/                       # задача и формат определяются автоматически
+lazyvision train data/ --task segmentation --model efficientnetb4_unet --epochs 10
+lazyvision predict runs/best.pth new_images/ out/   # задача — из run_config.json рядом с весами
+lazyvision list model --task classification  # что доступно
+lazyvision info efficientnetb4_unet          # метаданные: task, in_channels, pretrained
 ```
 
 ### Сегментация
 
 ```python
-import fast_ml_tools as fml
+import lazyvision as lv
 
 # обучение: папки с изображениями и масками
-net = fml.train(task="segmentation",
+net = lv.train(task="segmentation",
                 model="efficientnetb4_unet++",
                 loss="dice_focal",
                 train_img_dirs=["data/imgs"],
@@ -84,16 +84,16 @@ net.fit()                       # -> ./fml_data/models/best_model.pth (+ run_con
 
 # инференс одной строкой: задача и архитектура восстанавливаются из run_config.json,
 # который fit() кладёт рядом с весами — task/model указывать не нужно:
-fml.predict("best_model.pth", "new_images/", "out/")
+lv.predict("best_model.pth", "new_images/", "out/")
 ```
 
 ### Классификация
 
 ```python
-import fast_ml_tools as fml
+import lazyvision as lv
 
 # формат ImageFolder: data/<class_name>/*.jpg
-clf = fml.train(task="classification",
+clf = lv.train(task="classification",
                 model="resnet18",
                 train_dir="data",
                 image_size=(224, 224),
@@ -108,12 +108,12 @@ clf.predict_folder("new_images/", output_dir="out/")
 ### Что вообще есть
 
 ```python
-fml.available("task")          # ['classification', 'segmentation']
-fml.available("model")         # зарегистрированные архитектуры
-fml.available("model", task="classification")  # только модели под задачу
-fml.available("loss")          # функции потерь
-fml.available("augmentation")  # пайплайны аугментаций
-fml.info("efficientnetb4_unet")  # {'task': 'segmentation', 'in_channels': 3, 'pretrained': 'imagenet', ...}
+lv.available("task")          # ['classification', 'segmentation']
+lv.available("model")         # зарегистрированные архитектуры
+lv.available("model", task="classification")  # только модели под задачу
+lv.available("loss")          # функции потерь
+lv.available("augmentation")  # пайплайны аугментаций
+lv.info("efficientnetb4_unet")  # {'task': 'segmentation', 'in_channels': 3, 'pretrained': 'imagenet', ...}
 ```
 
 ## Воспроизводимость запусков
@@ -131,7 +131,7 @@ net.fit(save_model_path="runs/best.pth")   # рядом: run_config.json + run_m
 net.save_config("runs/run_config.json")    # снимок параметров вручную
 
 # позже — восстановление того же запуска:
-net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
+net2 = lv.from_config("runs/run_config.json", model_path="runs/best.pth")
 ```
 
 ## Расширение без правки ядра
@@ -139,35 +139,35 @@ net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
 ### Своя модель / лосс / аугментация
 
 ```python
-import fast_ml_tools as fml
+import lazyvision as lv
 import torch.nn as nn
 
 # 1) декоратор над фабрикой — новый контракт factory(ctx) с метаданными:
-@fml.register_model("my_vit_unet", task="segmentation", in_channels=3, pretrained="imagenet")
-def my_vit_unet(ctx: fml.ModelContext):
+@lv.register_model("my_vit_unet", task="segmentation", in_channels=3, pretrained="imagenet")
+def my_vit_unet(ctx: lv.ModelContext):
     ...  # ctx.n_classes, ctx.in_channels, ctx.pretrained -> nn.Module
     return model
 
 # 2) декларативно, без кода-фабрики — ленивая строка "module:attr":
-fml.register_model("unet/efficientnet-b4", task="segmentation",
+lv.register_model("unet/efficientnet-b4", task="segmentation",
                    factory="my_package.models:build_unet", in_channels=3)
 
 # 3) legacy-фабрика factory(classes, activation) тоже поддерживается —
 #    вызов адаптируется автоматически по сигнатуре.
 
-@fml.register_loss("my_loss", task="segmentation")
+@lv.register_loss("my_loss", task="segmentation")
 def my_loss():
     return nn.MSELoss()
 
 # метаданные task позволяют отсекать несовместимое ДО обучения:
-fml.train(task="segmentation", model="resnet18")  # ValueError: модель для classification
+lv.train(task="segmentation", model="resnet18")  # ValueError: модель для classification
 ```
 
 ### Своя задача
 
 ```python
-from fast_ml_tools import register_task
-from fast_ml_tools.tasks import TaskSpec
+from lazyvision import register_task
+from lazyvision.tasks import TaskSpec
 
 def build_pose(model=None, loss=None, **kwargs):
     return MyPoseNet(model_name=model, **kwargs)   # объект с fit()/predict_*()
@@ -182,14 +182,14 @@ register_task("pose")(TaskSpec(
 
 ### Плагин для стороннего пакета
 
-Объявите entry point группы `fast_ml_tools` в своём `pyproject.toml`:
+Объявите entry point группы `lazyvision` в своём `pyproject.toml`:
 
 ```toml
-[project.entry-points."fast_ml_tools"]
+[project.entry-points."lazyvision"]
 my_models = "my_package.models:register"
 ```
 
-Функция `register()` вызывается автоматически при `import fast_ml_tools` —
+Функция `register()` вызывается автоматически при `import lazyvision` —
 модели/лоссы/задачи регистрируются без явного `register_*`.
 
 ## Архитектура
@@ -198,10 +198,10 @@ my_models = "my_package.models:register"
 фасад, `SegmentationPredictor`, `TrainConfig`, план миграции по фазам.
 
 ```
-fast_ml_tools/
+lazyvision/
 ├── registry.py     # реестры (+ ModelContext, декларативные "module:attr"-фабрики, create/info)
 ├── api.py          # фасад: train/load/predict/from_config/available/info/register_*
-├── cli.py          # fast-ml: train/predict/list/info (argparse, ленивый импорт)
+├── cli.py          # lazyvision: train/predict/list/info (argparse, ленивый импорт)
 ├── protocol.py     # FastModel — единый контракт всех задач (config/save_config/predict)
 ├── engine.py       # Engine — ЕДИНЫЙ генерик-цикл (BatchHandler, callbacks, AMP, Optuna, resume)
 ├── data_module.py  # DataModule — единый контракт загрузки данных (Segmentation/Classification)
@@ -220,8 +220,8 @@ fast_ml_tools/
 
 Исторические alias'ы эпохи `LazyNet` **удалены**: `LazyNet` / `LazyNetOptuna`
 (используйте `SegmentationNet` / `SegmentationOptuna`), `TrainConfig.from_lazy_net()`
-(используйте `TrainConfig.from_net()`), shim-пакет `fast_ml_tools.lazy/`
-(используйте `fast_ml_tools.tasks.segmentation` или корень `fast_ml_tools`).
+(используйте `TrainConfig.from_net()`), shim-пакет `lazyvision.lazy/`
+(используйте `lazyvision.tasks.segmentation` или корень `lazyvision`).
 Дефолтный каталог артефактов — `./fml_data/` (ранее `./lazy_data/`).
 
 Внутренний `ml/trainer/Trainer` удалён: сегментация и классификация обучаются
@@ -229,6 +229,6 @@ fast_ml_tools/
 `optuna_trial=` и `resume_from=`). Публичные сигнатуры `SegmentationNet.fit` /
 `fit_with_optuna` не изменились.
 
-Единственное видимое изменение: базовая установка (`pip install fast-ml-tools`)
+Единственное видимое изменение: базовая установка (`pip install lazyvision`)
 теперь лёгкая — для обучения/инференса нужен соответствующий extras
 (`[seg]`/`[classify]`). Код, работавший с полной установкой, не меняется.

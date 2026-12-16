@@ -1,4 +1,4 @@
-# Архитектура fast-ml-tools
+# Архитектура lazyvision
 
 ## Суть проекта
 
@@ -21,7 +21,7 @@ pose, VAE, diffusion, LLM).
    модель = править ядро (нарушение OCP).
 3. Задача «сегментация» проставлена эвристиками по коду: `Trainer` предполагает
    батч `(images, masks)`, `sigmoid`, `isinstance`-диспетчер метрик.
-4. Тяжёлые зависимости в base-install: `import fast_ml_tools` тянет torch, smp,
+4. Тяжёлые зависимости в base-install: `import lazyvision` тянет torch, smp,
    optuna, pycocotools, albumentations.
 5. Дублирование: инференс-логика в `_predict_mask` / `predict_single` /
    `predict_folder`; `visualize_heatmap_contours` ≈ `visualize_folder_heatmaps`;
@@ -31,7 +31,7 @@ pose, VAE, diffusion, LLM).
 ## Целевая архитектура
 
 ```
-fast_ml_tools/
+lazyvision/
 ├── registry.py        # Registry + ModelContext: декларативные "module:attr"-фабрики,
 │                      # create(name, ctx), info(), метаданные task/in_channels  [ЯДРО]
 ├── engine.py          # Engine — ЕДИНЫЙ генерик-цикл: BatchHandler, callbacks,
@@ -43,7 +43,7 @@ fast_ml_tools/
 │   ├── segmentation/      # SegmentationNet + TaskSpec + Optuna
 │   └── classification.py  # ImageFolder + torchvision, лосс через реестр
 ├── api.py             # фасад: train/load/predict/from_config/available/info/register_*
-├── cli.py             # fast-ml: train/predict/list/info (argparse, ленивый импорт)
+├── cli.py             # lazyvision: train/predict/list/info (argparse, ленивый импорт)
 ├── inference.py       # SegmentationPredictor — единый пайплайн инференса         [ЯДРО]
 ├── config.py          # TrainConfig — сериализуемый конфиг запуска                [ЯДРО]
 ├── plugins.py         # discover_plugins() — entry points сторонних пакетов       [ЯДРО]
@@ -60,9 +60,9 @@ fast_ml_tools/
    или лосс добавляется декоратором из пользовательского кода, без правки ядра:
 
    ```python
-   import fast_ml_tools as fml
+   import lazyvision as lv
 
-   @fml.register_model("my_vit_unet", aliases=["vit-unet"])
+   @lv.register_model("my_vit_unet", aliases=["vit-unet"])
    def my_vit_unet(classes, activation=None):
        ...  # -> nn.Module
    ```
@@ -73,8 +73,8 @@ fast_ml_tools/
    TaskSpec + builder'ом над своим трейнером — ядро не меняется:
 
    ```python
-   from fast_ml_tools import register_task
-   from fast_ml_tools.tasks import TaskSpec
+   from lazyvision import register_task
+   from lazyvision.tasks import TaskSpec
 
    register_task("pose")(TaskSpec(
        name="pose",
@@ -87,28 +87,28 @@ fast_ml_tools/
 3. **Фасад (`api.py`)** — минимум кода для пользователя:
 
    ```python
-   import fast_ml_tools as fml
+   import lazyvision as lv
 
    # обучение
-   net = fml.train(task="segmentation", model="efficientnetb4_unet++",
+   net = lv.train(task="segmentation", model="efficientnetb4_unet++",
                    train_img_dirs=["imgs"], train_mask_dirs=["masks"])
    net.fit()
 
    # инференс одной строкой
-   fml.predict("best_model.pth", "new_images/", "out/")
+   lv.predict("best_model.pth", "new_images/", "out/")
 
    # что вообще есть
-   fml.available("model"); fml.available("task"); fml.available("loss")
+   lv.available("model"); lv.available("task"); lv.available("loss")
    ```
 
-4. **Ленивые импорты / extras** (ВЫПОЛНЕНО): `pip install fast-ml-tools[seg]`,
+4. **Ленивые импорты / extras** (ВЫПОЛНЕНО): `pip install lazyvision[seg]`,
    `[classify]`, `[tune]`; тяжёлые импорты — внутри builder'ов (уже так в
    `tasks/segmentation.py` и `tasks/classification.py`, где torchvision и
    albumentations импортируются лениво).
 
 5. **Сериализуемый конфиг** (ВЫПОЛНЕНО): `TrainConfig`-датакласс с
    `save()`/`load()` (JSON) и `build()` для восстановления запуска.
-   `SegmentationNet.save_config()` и `fml.from_config()` — воспроизводимость запусков.
+   `SegmentationNet.save_config()` и `lv.from_config()` — воспроизводимость запусков.
 
 ## План миграции (по фазам)
 
@@ -132,7 +132,7 @@ fast_ml_tools/
 
 ### Фаза 3 — конфиг и воспроизводимость (ВЫПОЛНЕНО)
 - Датакласс `TrainConfig` (`config.py`) с `save()`/`load()` (JSON) и `build()`.
-- `SegmentationNet.save_config()` — снимок параметров запуска; `fml.from_config()` —
+- `SegmentationNet.save_config()` — снимок параметров запуска; `lv.from_config()` —
   восстановление объекта через фасад.
 
 ### Фаза 4 — новые задачи и лёгкие extras (ВЫПОЛНЕНО)
@@ -141,7 +141,7 @@ fast_ml_tools/
   efficientnet_b0, mobilenet_v3_small). Регистрируется как задача `classification`.
 - Task-specific extras в `pyproject.toml`: `[seg]`, `[classify]`, `[tune]`.
 - Плагин-обнаружение через `importlib.metadata` entry points (`plugins.py`,
-  группа `fast_ml_tools`): сторонние пакеты регистрируют модели/задачи
+  группа `lazyvision`): сторонние пакеты регистрируют модели/задачи
   автоматически при импорте.
 
 ### Фаза 5 — унификация цикла и максимализм фасада (ВЫПОЛНЕНО)
@@ -162,16 +162,16 @@ fast_ml_tools/
   контракта (`factory(ctx)` — новый стиль, `factory(classes, activation)` —
   legacy), `info(name)`, метаданные `task`/`in_channels`/`pretrained`.
   Встроенные модели/лоссы/аугментации регистрируются декларативно из `api.py`.
-- **Ранняя валидация task↔model.** `fml.train()` отсекает несовместимую модель
+- **Ранняя валидация task↔model.** `lv.train()` отсекает несовместимую модель
   до обучения (по метаданным `task`), а не на первом forward.
 - **Магия весов.** `fit(auto_save_config=True)` кладёт `run_config.json` рядом
-  с весами; `fml.predict(weights, input, out)` восстанавливает задачу и все
+  с весами; `lv.predict(weights, input, out)` восстанавливает задачу и все
   параметры запуска из него — `task`/`model` указывать не нужно. Классификация
   сериализует `classes`/`loss_name`, поэтому predict работает и без исходных данных.
 - **Честный лосс классификации.** `ClassificationNet` больше не хардкодит
   `CrossEntropyLoss`: `loss_name` резолвится через `LOSS_REGISTRY`
   (`cross_entropy` зарегистрирован), `build_classification` передаёт `loss`.
-- **CLI `fast-ml`.** `train` / `predict` / `list` / `info` на `argparse`
+- **CLI `lazyvision`.** `train` / `predict` / `list` / `info` на `argparse`
   (без новых зависимостей), ленивый импорт тяжёлого стека. Скрипт зарегистрирован
   в `pyproject.toml`.
 

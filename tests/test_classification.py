@@ -5,8 +5,8 @@ import cv2
 import numpy as np
 import pytest
 
-import fast_ml_tools as fml
-from fast_ml_tools.tasks.classification import (
+import lazyvision as lv
+from lazyvision.tasks.classification import (
     CLASSIFICATION_TASK,
     ClassDirsDataset,
     ClassificationNet,
@@ -29,13 +29,13 @@ def class_dirs(tmp_path):
 
 
 def test_classification_task_registered():
-    assert "classification" in fml.TASK_REGISTRY
-    assert fml.TASK_REGISTRY.get("classification") is CLASSIFICATION_TASK
+    assert "classification" in lv.TASK_REGISTRY
+    assert lv.TASK_REGISTRY.get("classification") is CLASSIFICATION_TASK
 
 
 def test_torchvision_models_registered():
     """В реестре из коробки есть классификационные модели (torchvision)."""
-    assert len(fml.available("model", task="classification")) > 0
+    assert len(lv.available("model", task="classification")) > 0
 
 
 def test_class_dirs_dataset(class_dirs):
@@ -104,8 +104,8 @@ def test_classification_with_multiple_classes(tmp_path):
 
 
 def test_classification_via_facade(class_dirs, tmp_path):
-    """fml.train(task='classification', ...) собирает ClassificationNet."""
-    net = fml.train(task="classification",
+    """lv.train(task='classification', ...) собирает ClassificationNet."""
+    net = lv.train(task="classification",
                     model="mobilenet_v3_small",
                     train_dir=class_dirs,
                     image_size=(32, 32),

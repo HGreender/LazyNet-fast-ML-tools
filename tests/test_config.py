@@ -1,8 +1,8 @@
 """Тесты сериализуемого конфига TrainConfig и воспроизводимости запуска."""
 import pytest
 
-from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.tasks.segmentation import SegmentationNet
+from lazyvision.config import TrainConfig
+from lazyvision.tasks.segmentation import SegmentationNet
 
 
 @pytest.fixture
@@ -46,8 +46,8 @@ def test_segmentation_net_save_config(tmp_path, tiny_net):
 
 
 def test_from_config_builds_net(tmp_path):
-    """fml.from_config восстанавливает SegmentationNet из сохранённого конфига."""
-    import fast_ml_tools as fml
+    """lv.from_config восстанавливает SegmentationNet из сохранённого конфига."""
+    import lazyvision as lv
 
     cfg = TrainConfig(
         task="segmentation",
@@ -62,14 +62,14 @@ def test_from_config_builds_net(tmp_path):
     path = tmp_path / "cfg.json"
     cfg.save(str(path))
 
-    net = fml.from_config(str(path))
+    net = lv.from_config(str(path))
     assert isinstance(net, SegmentationNet)
     assert net.model_name == "efficientnetb4_unet_1ch"
 
 
 def test_train_with_config_object():
-    """fml.train(config=TrainConfig(...)) использует параметры конфига как дефолты."""
-    import fast_ml_tools as fml
+    """lv.train(config=TrainConfig(...)) использует параметры конфига как дефолты."""
+    import lazyvision as lv
 
     cfg = TrainConfig(
         task="segmentation",
@@ -80,7 +80,7 @@ def test_train_with_config_object():
             "epochs": 3,
         },
     )
-    net = fml.train(config=cfg)
+    net = lv.train(config=cfg)
     assert isinstance(net, SegmentationNet)
     assert net.model_name == "efficientnetb4_unet_1ch"
     assert net.loss_name == "dice_bce"
@@ -91,13 +91,13 @@ def test_train_with_config_object():
 
 def test_train_config_overridden_by_explicit_args():
     """Явные аргументы имеют приоритет над параметрами конфига."""
-    import fast_ml_tools as fml
+    import lazyvision as lv
 
     cfg = TrainConfig(
         task="segmentation",
         params={"model_name": "efficientnetb4_unet_1ch", "loss_name": "dice_bce", "epochs": 3},
     )
-    net = fml.train(config=cfg, epochs=7)
+    net = lv.train(config=cfg, epochs=7)
     assert net.epochs == 7          # override приоритетнее конфига
     assert net.model_name == "efficientnetb4_unet_1ch"  # из конфига
 
@@ -108,9 +108,9 @@ def test_fit_auto_saves_config(tmp_path):
     import numpy as np
     import torch.nn as nn
 
-    import fast_ml_tools as fml
+    import lazyvision as lv
 
-    @fml.register_model("cfg_test_unet")
+    @lv.register_model("cfg_test_unet")
     def cfg_test_unet(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.Conv2d(8, n, 1))
@@ -128,7 +128,7 @@ def test_fit_auto_saves_config(tmp_path):
         cv2.imwrite(str(img_dir / f"img_{i}.png"), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
         cv2.imwrite(str(mask_dir / f"img_{i}_mask.png"), mask)
 
-    net = fml.train(task="segmentation", model="cfg_test_unet", loss="dice_bce",
+    net = lv.train(task="segmentation", model="cfg_test_unet", loss="dice_bce",
                     train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                     image_size=(64, 64), epochs=1, batch_size=2, device_id=-1,
                     num_workers=0, verbose=False)

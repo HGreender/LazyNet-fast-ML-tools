@@ -1,8 +1,8 @@
-"""Тесты генерик-движка обучения (fast_ml_tools.engine.Engine)."""
+"""Тесты генерик-движка обучения (lazyvision.engine.Engine)."""
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from fast_ml_tools.engine import Engine
+from lazyvision.engine import Engine
 
 
 def _make_loaders(n=8, batch=4):

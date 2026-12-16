@@ -11,17 +11,17 @@ import numpy as np
 import pytest
 import torch.nn as nn
 
-from fast_ml_tools.data_module import (
+from lazyvision.data_module import (
     ClassificationDataModule,
     SegmentationDataModule,
 )
-from fast_ml_tools.ml.augmentations import (
+from lazyvision.ml.augmentations import (
     get_grayscale_imagenet_augmentation,
     get_imagenet_encoder_augmentation,
 )
-from fast_ml_tools.tasks.classification import ClassificationNet
-from fast_ml_tools.tasks.segmentation import SegmentationNet
-from fast_ml_tools.tasks.segmentation.augmentations import resolve_augmentation
+from lazyvision.tasks.classification import ClassificationNet
+from lazyvision.tasks.segmentation import SegmentationNet
+from lazyvision.tasks.segmentation.augmentations import resolve_augmentation
 
 # ---------------------------------------------------------------------------
 # Синтетические данные

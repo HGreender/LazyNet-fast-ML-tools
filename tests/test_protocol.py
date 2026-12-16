@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import torch.nn as nn
 
-import fast_ml_tools as fml
-from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.protocol import FastModel
+import lazyvision as lv
+from lazyvision.config import TrainConfig
+from lazyvision.protocol import FastModel
 
 
 @pytest.fixture
@@ -44,12 +44,12 @@ def class_dirs(tmp_path):
 def test_segmentation_net_implements_fast_model(seg_dirs):
     img_dir, mask_dir = seg_dirs
 
-    @fml.register_model("proto_protocol_conv")
+    @lv.register_model("proto_protocol_conv")
     def tiny_conv(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
-    net = fml.SegmentationNet(model_name="proto_protocol_conv", loss_name="dice_bce",
+    net = lv.SegmentationNet(model_name="proto_protocol_conv", loss_name="dice_bce",
                       train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                       image_size=(32, 32), device_id=-1, num_workers=0, verbose=False)
 
@@ -60,7 +60,7 @@ def test_segmentation_net_implements_fast_model(seg_dirs):
 
 
 def test_classification_implements_fast_model(class_dirs):
-    net = fml.ClassificationNet(model_name="mobilenet_v3_small",
+    net = lv.ClassificationNet(model_name="mobilenet_v3_small",
                                 train_dir=str(class_dirs), image_size=(32, 32),
                                 epochs=1, batch_size=2, device_id=-1,
                                 num_workers=0, verbose=False)
@@ -74,12 +74,12 @@ def test_config_serialization_roundtrip(seg_dirs, tmp_path):
     """config → save_config → load: params JSON-совместимы и полны."""
     img_dir, mask_dir = seg_dirs
 
-    @fml.register_model("proto_cfg_conv")
+    @lv.register_model("proto_cfg_conv")
     def tiny_conv(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
-    net = fml.SegmentationNet(model_name="proto_cfg_conv", loss_name="dice_bce",
+    net = lv.SegmentationNet(model_name="proto_cfg_conv", loss_name="dice_bce",
                       train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                       image_size=(32, 32), device_id=-1, num_workers=0, verbose=False)
 
@@ -98,7 +98,7 @@ def test_config_serialization_roundtrip(seg_dirs, tmp_path):
 
 def test_classification_config_serialization(class_dirs, tmp_path):
     """Классификация теперь тоже сериализует запуск (раньше не умела)."""
-    net = fml.ClassificationNet(model_name="mobilenet_v3_small",
+    net = lv.ClassificationNet(model_name="mobilenet_v3_small",
                                 train_dir=str(class_dirs), image_size=(32, 32),
                                 epochs=3, batch_size=2, device_id=-1,
                                 num_workers=0, verbose=False)

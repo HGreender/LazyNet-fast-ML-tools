@@ -1338,7 +1338,7 @@ wheels = [
 ]
 
 [[package]]
-name = "fast-ml-tools"
+name = "lazyvision"
 source = { editable = "." }
 dependencies = [
     { name = "loguru" },

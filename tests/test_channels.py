@@ -12,9 +12,9 @@ import pytest
 import torch
 import torch.nn as nn
 
-import fast_ml_tools as fml
-from fast_ml_tools.ml.augmentations import get_grayscale_imagenet_augmentation
-from fast_ml_tools.ml.utils import get_model_in_channels
+import lazyvision as lv
+from lazyvision.ml.augmentations import get_grayscale_imagenet_augmentation
+from lazyvision.ml.utils import get_model_in_channels
 
 
 class Tiny1chModel(nn.Module):
@@ -83,7 +83,7 @@ def test_grayscale_augmentation_from_rgb():
 def test_segmentation_net_1ch_smp_model_trains(tmp_path):
     """efficientnetb4_unet_1ch на RGB-данных: авто-grayscale, обучение, инференс."""
     img_dir, mask_dir = _make_data(tmp_path)
-    net = fml.train(model="efficientnetb4_unet_1ch", **_train_kwargs(img_dir, mask_dir))
+    net = lv.train(model="efficientnetb4_unet_1ch", **_train_kwargs(img_dir, mask_dir))
 
     image, _ = net.train_dataset[0]
     assert image.shape[0] == 1  # датасет отдаёт 1-канальные сэмплы
@@ -97,9 +97,9 @@ def test_segmentation_net_1ch_smp_model_trains(tmp_path):
 
 
 def test_segmentation_net_1ch_custom_model_trains(tmp_path):
-    """Кастомная 1-канальная nn.Module через fml.train тоже получает grayscale."""
+    """Кастомная 1-канальная nn.Module через lv.train тоже получает grayscale."""
     img_dir, mask_dir = _make_data(tmp_path)
-    net = fml.train(model=Tiny1chModel(), **_train_kwargs(img_dir, mask_dir))
+    net = lv.train(model=Tiny1chModel(), **_train_kwargs(img_dir, mask_dir))
 
     image, _ = net.train_dataset[0]
     assert image.shape[0] == 1
@@ -114,6 +114,6 @@ def test_channel_mismatch_clear_error(tmp_path):
     model = nn.Sequential(nn.Conv2d(3, 8, kernel_size=3, padding=1),
                           nn.Conv2d(8, 1, kernel_size=1))
     with pytest.raises(ValueError):
-        fml.train(model=model,
+        lv.train(model=model,
                   augmentation_fn=get_grayscale_imagenet_augmentation,
                   **_train_kwargs(img_dir, mask_dir))

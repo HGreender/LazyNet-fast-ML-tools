@@ -1,11 +1,11 @@
 """Тесты метаданных обучения (run_meta): сборка, автосохранение в fit(),
-путь в результате fml.run()."""
+путь в результате lv.run()."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import fast_ml_tools as fml
-from fast_ml_tools.run_meta import (
+import lazyvision as lv
+from lazyvision.run_meta import (
     METADATA_FILENAME,
     collect_run_metadata,
     save_run_metadata,
@@ -61,7 +61,7 @@ def test_fit_saves_run_metadata(tmp_path, monkeypatch):
     import numpy as np
     import torch.nn as nn
 
-    @fml.register_model("v3_meta_unet")
+    @lv.register_model("v3_meta_unet")
     def v3_meta_unet(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.Conv2d(8, n, 1))
@@ -79,11 +79,11 @@ def test_fit_saves_run_metadata(tmp_path, monkeypatch):
         cv2.imwrite(str(masks / f"img_{i}.png"), mask)
 
     monkeypatch.chdir(tmp_path)
-    result = fml.run(str(data), name="meta_exp", model="v3_meta_unet",
+    result = lv.run(str(data), name="meta_exp", model="v3_meta_unet",
                      loss="dice_bce", image_size=(64, 64), epochs=1,
                      batch_size=2, device_id=-1, num_workers=0, verbose=False)
 
-    # fml.run(): путь к метаданным в результате
+    # lv.run(): путь к метаданным в результате
     assert result["metadata_path"] is not None
     meta_file = Path(result["metadata_path"])
     assert meta_file.exists()
@@ -106,7 +106,7 @@ def test_fit_auto_save_metadata_false(tmp_path, monkeypatch):
     import numpy as np
     import torch.nn as nn
 
-    @fml.register_model("v3_meta_nometa_unet")
+    @lv.register_model("v3_meta_nometa_unet")
     def v3_meta_nometa_unet(classes, activation=None):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.Conv2d(8, n, 1))
@@ -123,7 +123,7 @@ def test_fit_auto_save_metadata_false(tmp_path, monkeypatch):
         cv2.imwrite(str(masks / f"img_{i}.png"), mask)
 
     monkeypatch.chdir(tmp_path)
-    net = fml.train(str(data), model="v3_meta_nometa_unet", loss="dice_bce",
+    net = lv.train(str(data), model="v3_meta_nometa_unet", loss="dice_bce",
                     image_size=(64, 64), epochs=1, batch_size=2,
                     device_id=-1, num_workers=0, verbose=False)
     net.fit(save_model_path="best.pth", auto_save_metadata=False)

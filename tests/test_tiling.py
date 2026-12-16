@@ -4,14 +4,14 @@ import pytest
 import torch
 import torch.nn as nn
 
-from fast_ml_tools import SegmentationNet
-from fast_ml_tools.ml.datasets import (
+from lazyvision import SegmentationNet
+from lazyvision.ml.datasets import (
     CropWeightedSampler,
     MultiDirsDataset,
     create_train_val_datasets_from_multiple_dirs,
     create_weighted_sampler,
 )
-from fast_ml_tools.ml.utils.tiling import (
+from lazyvision.ml.utils.tiling import (
     compute_tile_starts,
     crop_tile_padded,
     resolve_stride,
@@ -372,8 +372,8 @@ def test_tiled_predict_probs_normalization():
 
 def test_norm_from_augmentation():
     """_norm_from_augmentation достаёт mean/std из val-пайплайна аугментаций."""
-    from fast_ml_tools.ml.augmentations import get_manga_panel_bubble_augmentation
-    from fast_ml_tools.tasks.segmentation.augmentations import _norm_from_augmentation
+    from lazyvision.ml.augmentations import get_manga_panel_bubble_augmentation
+    from lazyvision.tasks.segmentation.augmentations import _norm_from_augmentation
 
     aug = get_manga_panel_bubble_augmentation(phase='valid', size=(640, 640))
     mean, std = _norm_from_augmentation(aug)

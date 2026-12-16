@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from fast_ml_tools.engine import safe_torch_load
+from lazyvision.engine import safe_torch_load
 
 
 class Weird:

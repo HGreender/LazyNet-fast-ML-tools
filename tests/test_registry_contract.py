@@ -6,7 +6,7 @@
 """
 import pytest
 
-from fast_ml_tools.registry import ModelContext, Registry
+from lazyvision.registry import ModelContext, Registry
 
 
 def test_explicit_contract_ctx_overrides_signature_heuristic():
@@ -62,14 +62,14 @@ def test_overwrite_replaces_entry():
 
 def test_overwrite_string_factory_reresolves():
     """После overwrite строковой фабрики кэш резолва сбрасывается."""
-    from fast_ml_tools import paths
-    from fast_ml_tools.registry import ModelContext as MC
+    from lazyvision import paths
+    from lazyvision.registry import ModelContext as MC
 
     reg = Registry("model")
-    reg.add("m", "fast_ml_tools.registry:ModelContext")
+    reg.add("m", "lazyvision.registry:ModelContext")
     assert reg.get("m") is MC  # строка зарезолвлена и закэширована
 
-    reg.add("m", "fast_ml_tools.paths:resolve_path", overwrite=True)
+    reg.add("m", "lazyvision.paths:resolve_path", overwrite=True)
     assert reg.get("m") is paths.resolve_path  # кэш сброшен, резолвится заново
 
 
