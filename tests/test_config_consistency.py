@@ -1,24 +1,19 @@
-"""Тест-страж консистентности: SegmentationConfig ↔ конструктор SegmentationNet.
+"""Тест-страж консистентности: SegmentationConfig ↔ SegmentationNet.
 
-Схема конфига и конструктор «зеркалят» друг друга (параметры запуска).
-Раньше расхождение дефолтов могло пройти молча (параметр добавили в одно
-место, забыли в другом). Этот тест делает расхождение явной ошибкой CI.
+``SegmentationConfig`` — единственный источник правды для параметров запуска:
+конструктор ``SegmentationNet`` выводит свои дефолты из схемы
+(``segmentation_defaults()``), конфиг сериализуется через ``_config_params()``.
+Тест сверяет *эффективные* дефолты объекта, собранного по умолчанию, со схемой —
+любое расхождение (параметр добавили в одно место, забыли в другом; в
+конструкторе захардкодили дефолт вместо вывода из схемы) — явная ошибка CI.
 """
 import inspect
-from dataclasses import MISSING, fields
+from dataclasses import fields
 
-from fast_ml_tools.config import SegmentationConfig
+import pytest
+
+from fast_ml_tools.config import SegmentationConfig, segmentation_defaults
 from fast_ml_tools.tasks.segmentation import SegmentationNet
-
-
-def _config_defaults() -> dict:
-    out = {}
-    for f in fields(SegmentationConfig):
-        if f.default is not MISSING:
-            out[f.name] = f.default
-        elif f.default_factory is not MISSING:
-            out[f.name] = f.default_factory()
-    return out
 
 
 def test_all_config_fields_exist_in_segmentationnet_signature():
@@ -31,17 +26,31 @@ def test_all_config_fields_exist_in_segmentationnet_signature():
         "Добавьте параметр в конструктор SegmentationNet.")
 
 
-def test_segmentation_config_defaults_match_segmentationnet():
-    """Дефолты схемы конфига совпадают с дефолтами конструктора SegmentationNet."""
-    sig_defaults = {
-        name: p.default
-        for name, p in inspect.signature(SegmentationNet.__init__).parameters.items()
-        if p.default is not inspect.Parameter.empty
-    }
+def test_effective_defaults_match_config():
+    """Объект по умолчанию имеет дефолты схемы SegmentationConfig (дефолты выводятся из неё)."""
+    net = SegmentationNet()
     mismatches = []
-    for name, default in _config_defaults().items():
-        if name in sig_defaults and sig_defaults[name] != default:
-            mismatches.append(
-                f"{name}: config={default!r} vs SegmentationNet={sig_defaults[name]!r}")
+    for name, default in segmentation_defaults().items():
+        actual = getattr(net, name, None)
+        if actual != default:
+            mismatches.append(f"{name}: config={default!r} vs net={actual!r}")
     assert not mismatches, (
-        "Дефолты SegmentationConfig и SegmentationNet разошлись: " + "; ".join(mismatches))
+        "Дефолты SegmentationConfig и SegmentationNet разошлись: "
+        + "; ".join(mismatches))
+
+
+def test_from_config_classmethod_with_overrides():
+    """SegmentationNet.from_config(cfg, **overrides): overrides приоритетнее конфига."""
+    cfg = SegmentationConfig(image_size=(64, 64), train_val_seed=7)
+    net = SegmentationNet.from_config(cfg, train_val_seed=3)
+    assert net.image_size == (64, 64)  # из конфига
+    assert net.train_val_seed == 3     # override приоритетнее конфига
+    assert net.epochs == segmentation_defaults()["epochs"]  # дефолт из схемы
+
+
+def test_from_config_accepts_dict_and_rejects_unknown_fields():
+    """Dict-вход работает; опечатка в имени поля — явная ошибка."""
+    net = SegmentationNet.from_config({"image_size": (64, 64)})
+    assert net.image_size == (64, 64)
+    with pytest.raises(ValueError, match="Неизвестные поля"):
+        SegmentationNet.from_config({"epochss": 5})

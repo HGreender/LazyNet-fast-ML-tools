@@ -1,8 +1,9 @@
 """Сериализуемый конфиг запуска: воспроизводимость экспериментов.
 
-``SegmentationConfig`` — схема сериализуемых параметров сегментационного
-запуска (единственный источник правды для ``_CONFIG_FIELDS``): добавить
-параметр запуска = одна строка в датаклассе. ``TrainConfig`` — плоское
+``SegmentationConfig`` — схема параметров сегментационного запуска:
+единственный источник правды и для сериализуемых полей (``_CONFIG_FIELDS``),
+и для дефолтов конструктора ``SegmentationNet`` (``segmentation_defaults()``):
+добавить параметр запуска = одна строка в датаклассе. ``TrainConfig`` — плоское
 отображение параметров любого запуска (задача + params) в JSON: позволяет
 сохранить запуск рядом с весами и восстановить его через ``fml.from_config()``.
 """
@@ -10,24 +11,25 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 from fast_ml_tools.paths import PathArg
 
-__all__ = ["SegmentationConfig", "TrainConfig", "_CONFIG_FIELDS"]
+__all__ = ["SegmentationConfig", "TrainConfig", "segmentation_defaults", "_CONFIG_FIELDS"]
 
 
 @dataclass
 class SegmentationConfig:
     """Схема сериализуемых параметров сегментационного запуска.
 
-    Единственный источник правды для списка полей конфига сегментации
-    (``_CONFIG_FIELDS`` выводится отсюда). Имена полей зеркалят атрибуты
-    ``SegmentationNet`` — конфиг сериализуется через
-    ``SegmentationNet._config_params()``.
-    Значения по умолчанию — документация дефолтов запуска.
+    Единственный источник правды для параметров запуска сегментации:
+    список сериализуемых полей (``_CONFIG_FIELDS`` выводится отсюда)
+    и дефолты конструктора ``SegmentationNet`` (``segmentation_defaults()``
+    выводится отсюда же — дублирования дефолтов между схемой и конструктором нет).
+    Имена полей совпадают с атрибутами ``SegmentationNet`` — конфиг
+    сериализуется через ``SegmentationNet._config_params()``.
     """
 
     model_name: str | None = None
@@ -62,6 +64,28 @@ class SegmentationConfig:
     stratify_by_mask: bool = True
     min_pixels_threshold: int = 10
     positive_weight: float = 1.0
+
+    def to_kwargs(self) -> dict[str, Any]:
+        """Параметры конструктора ``SegmentationNet`` (для ``from_config``)."""
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+
+def segmentation_defaults() -> dict[str, Any]:
+    """Дефолты полей ``SegmentationConfig`` — единственный источник дефолтов запуска.
+
+    Конструктор ``SegmentationNet`` выводит свои дефолты отсюда
+    (дублирования дефолтов между схемой и конструктором нет);
+    тест-страж сверяет эффективные дефолты готового объекта с этой схемой.
+    """
+    out: dict[str, Any] = {}
+    for f in fields(SegmentationConfig):
+        if f.default is not MISSING:
+            out[f.name] = f.default
+        elif f.default_factory is not MISSING:
+            out[f.name] = f.default_factory()
+        else:
+            out[f.name] = None
+    return out
 
 
 # Поля, которые сериализуются в TrainConfig — выводятся из схемы задачи

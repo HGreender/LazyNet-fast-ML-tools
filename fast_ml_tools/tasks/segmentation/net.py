@@ -14,6 +14,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+from fast_ml_tools.config import _CONFIG_FIELDS, SegmentationConfig, segmentation_defaults
 from fast_ml_tools.data_module import SegmentationDataModule
 from fast_ml_tools.engine import Engine, safe_torch_load
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
@@ -26,6 +27,10 @@ from fast_ml_tools.tasks.segmentation.augmentations import build_augmentations
 from fast_ml_tools.tasks.segmentation.inference import InferenceMixin
 from fast_ml_tools.tasks.segmentation.onnx import OnnxExportMixin
 from fast_ml_tools.visualization import plot_epochs_data
+
+# Дефолты параметров запуска — выводятся из SegmentationConfig
+# (единственный источник правды: дефолты конструктора не дублируются вручную)
+_CFG_DEFAULTS = segmentation_defaults()
 
 
 class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
@@ -40,42 +45,47 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
     def __init__(
             self,
-            model_name: str = None,
-            model_path: PathArg = None,
+            # Дефолты параметров запуска выводятся из SegmentationConfig
+            # (единственный источник правды; вручную дефолты не дублируются)
+            model_name: str = _CFG_DEFAULTS["model_name"],
+            model_path: PathArg = _CFG_DEFAULTS["model_path"],
             model=None,
-            loss_name: str = None,
+            loss_name: str = _CFG_DEFAULTS["loss_name"],
             loss_class: type[nn.Module] | None = None,
             augmentation_fn: callable = get_imagenet_encoder_augmentation,
-            image_size: tuple = (512, 512),
-            tile_size: int = None,
-            tile_stride: int | float | None = None,
-            tile_mode: str = "random",
-            crops_per_page: int = 1,
-            positive_crop_prob: float = 0.5,
-            tile_pad_value: int = 0,
-            tile_stitch_mode: str = "mean",
-            train_img_dirs: list[PathArg] = None,
-            train_mask_dirs: list[PathArg] = None,
-            val_img_dirs: list[PathArg] = None,
-            val_mask_dirs: list[PathArg] = None,
-            mask_suffix: str | list[str] = "_mask",
-            train_ratio: float = 0.8,
-            train_val_seed: int = 42,
-            early_stopping_threshold=10,
-            epochs: int = 100,
-            batch_size: int = 4,
-            lr: float = 2.5e-4,
-            lr_patience: int = 8,
-            lr_factor: float = 0.2,
-            weight_decay: float = 1e-4,
+            image_size: tuple = _CFG_DEFAULTS["image_size"],
+            tile_size: int = _CFG_DEFAULTS["tile_size"],
+            tile_stride: int | float | None = _CFG_DEFAULTS["tile_stride"],
+            tile_mode: str = _CFG_DEFAULTS["tile_mode"],
+            crops_per_page: int = _CFG_DEFAULTS["crops_per_page"],
+            positive_crop_prob: float = _CFG_DEFAULTS["positive_crop_prob"],
+            tile_pad_value: int = _CFG_DEFAULTS["tile_pad_value"],
+            tile_stitch_mode: str = _CFG_DEFAULTS["tile_stitch_mode"],
+            train_img_dirs: list[PathArg] = _CFG_DEFAULTS["train_img_dirs"],
+            train_mask_dirs: list[PathArg] = _CFG_DEFAULTS["train_mask_dirs"],
+            val_img_dirs: list[PathArg] = _CFG_DEFAULTS["val_img_dirs"],
+            val_mask_dirs: list[PathArg] = _CFG_DEFAULTS["val_mask_dirs"],
+            mask_suffix: str | list[str] = _CFG_DEFAULTS["mask_suffix"],
+            train_ratio: float = _CFG_DEFAULTS["train_ratio"],
+            train_val_seed: int = _CFG_DEFAULTS["train_val_seed"],
+            early_stopping_threshold=_CFG_DEFAULTS["early_stopping_threshold"],
+            epochs: int = _CFG_DEFAULTS["epochs"],
+            batch_size: int = _CFG_DEFAULTS["batch_size"],
+            lr: float = _CFG_DEFAULTS["lr"],
+            lr_patience: int = _CFG_DEFAULTS["lr_patience"],
+            lr_factor: float = _CFG_DEFAULTS["lr_factor"],
+            weight_decay: float = _CFG_DEFAULTS["weight_decay"],
             verbose: bool = True,
-            device_id: int = 0,
-            num_workers: int = 0,
-            classes: list = ['target_class'],
-            metric_names: list = None,
-            stratify_by_mask: bool = True,
-            min_pixels_threshold: int = 10,
-            positive_weight: float = 1.0,
+            device_id: int = _CFG_DEFAULTS["device_id"],
+            num_workers: int = _CFG_DEFAULTS["num_workers"],
+            # classes: мутабельный дефолт — None в сигнатуре, внутри конструктора
+            # резолвится в копию дефолта из SegmentationConfig (общий список
+            # между экземплярами не создаётся)
+            classes: list = None,
+            metric_names: list = _CFG_DEFAULTS["metric_names"],
+            stratify_by_mask: bool = _CFG_DEFAULTS["stratify_by_mask"],
+            min_pixels_threshold: int = _CFG_DEFAULTS["min_pixels_threshold"],
+            positive_weight: float = _CFG_DEFAULTS["positive_weight"],
             base_dir: PathArg = None
     ):
         ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
@@ -87,6 +97,9 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
             net = fml.train(base_dir="./runs", train_img_dirs=["imgs"], ...)
         '''
+        # classes: дефолт — из SegmentationConfig, с копированием
+        # (мутабельный дефолт не должен разделяться между экземплярами)
+        classes = list(_CFG_DEFAULTS["classes"]) if classes is None else classes
         self.device = get_device(device_id)
         self.verbose = verbose
         # Базовая папка для относительных путей; нормализация — внутри библиотеки
@@ -142,6 +155,9 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
         self.epochs = epochs
         self.metric_names = metric_names
+        # classes: атрибут сохраняется — поле схемы конфига (раньше не сохранялось
+        # и молча выпадало из сериализуемого конфига _config_params)
+        self.classes = classes
 
         # Аугментации нужны всегда
         self.image_size = image_size
@@ -212,6 +228,30 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
         self.train_logs = None
         self._predictor = None
+
+    @classmethod
+    def from_config(cls, config: SegmentationConfig | dict, **overrides):
+        """Конструирует ``SegmentationNet`` из ``SegmentationConfig`` (или dict).
+
+        Явные параметры в ``overrides`` приоритетнее конфига:
+
+            cfg = SegmentationConfig(model_name="efficientnetb4_unet", epochs=50)
+            net = SegmentationNet.from_config(cfg, train_img_dirs=["imgs"])
+
+        Args:
+            config: ``SegmentationConfig`` либо dict с его полями.
+            **overrides: параметры конструктора поверх конфига (в том числе
+                не входящие в схему: ``verbose``, ``base_dir``, ``model``, ...).
+        """
+        params = config.to_kwargs() if isinstance(config, SegmentationConfig) else dict(config)
+        unknown = set(params) - set(_CONFIG_FIELDS)
+        if unknown:
+            raise ValueError(
+                f"Неизвестные поля конфига сегментации: {sorted(unknown)}. "
+                f"Допустимые поля: {sorted(_CONFIG_FIELDS)}")
+        params.update(overrides)
+        return cls(**params)
+
     # -- доступ к данным: делегировано SegmentationDataModule (self.data) --
     # атрибуты сохранены для обратной совместимости (тесты, внешний код)
 
@@ -364,7 +404,6 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
     def _config_params(self) -> dict:
         """Сериализуемые параметры запуска (единый контракт FastModel)."""
-        from fast_ml_tools.config import _CONFIG_FIELDS
         return {name: getattr(self, name)
                 for name in _CONFIG_FIELDS if hasattr(self, name)}
 
