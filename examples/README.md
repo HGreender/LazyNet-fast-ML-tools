@@ -1,7 +1,7 @@
 # Примеры
 
 Запускаемые Jupyter-ноутбуки, демонстрирующие возможности `fast_ml_tools`.
-Все примеры выполняются на синтетических данных (CPU) и готовы к запуску
+Все примеры выполняются на синтетических данных и готовы к запуску
 сразу после установки библиотеки. Кроме ноутбуков, всё доступно из терминала
 через CLI `fast-ml` (`train` / `predict` / `list` / `info` — см. 00_quickstart).
 
@@ -39,4 +39,6 @@ jupyter lab      # или: jupyter notebook
 
 - `SegmentationNet_fit_inference.ipynb`, `checkpoint_using.ipynb` — примеры с прямым
   API `SegmentationNet(...)` (работают, но рекомендуется фасад `fml.train()`).
+  Содержат пути-заглушки (`BASE_DIR = r'path_to_directory/'`) — перед запуском
+  замените их на реальные папки с данными.
 - `process_json_to_mask.ipynb` — обработка JSON-масок.

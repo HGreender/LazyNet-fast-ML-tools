@@ -120,7 +120,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--epochs", type=int, help="число эпох")
     p_train.add_argument("--batch-size", dest="batch_size", type=int, help="размер батча")
     p_train.add_argument("--image-size", dest="image_size", help="размер входа 'HxW', например 512x512")
-    p_train.add_argument("--device", type=int, help="device_id (по умолчанию 0; -1 — CPU)")
+    p_train.add_argument("--device", type=int,
+                         help="device_id (по умолчанию 0; -1 — дефолтная видеокарта, "
+                              "если есть, иначе CPU)")
     p_train.set_defaults(func=_cmd_train)
 
     p_run = sub.add_parser("run", help="одна команда: train → fit → (опц.) predict")
@@ -133,7 +135,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--epochs", type=int, help="число эпох")
     p_run.add_argument("--batch-size", dest="batch_size", type=int, help="размер батча")
     p_run.add_argument("--image-size", dest="image_size", help="размер входа 'HxW', например 512x512")
-    p_run.add_argument("--device", type=int, help="device_id (по умолчанию 0; -1 — CPU)")
+    p_run.add_argument("--device", type=int,
+                         help="device_id (по умолчанию 0; -1 — дефолтная видеокарта, "
+                              "если есть, иначе CPU)")
     p_run.set_defaults(func=_cmd_run)
 
     p_predict = sub.add_parser("predict", help="инференс папки (задача восстанавливается из run_config.json)")

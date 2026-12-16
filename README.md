@@ -55,7 +55,7 @@ import fast_ml_tools as fml
 
 # train → fit → predict(test_dir) одной командой; артефакты в runs/exp1/
 result = fml.run("data/", name="exp1", test_dir="test/")
-# {'model_path': ..., 'config_path': ..., 'predictions': ...}
+# {'model_path': ..., 'config_path': ..., 'metadata_path': ..., 'predictions': ...}
 ```
 
 ### Командная строка `fast-ml` — без кода вообще
