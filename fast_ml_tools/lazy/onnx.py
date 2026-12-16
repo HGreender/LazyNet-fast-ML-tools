@@ -2,7 +2,7 @@
 
 Вынесено из ``lazy.py``: экспорт модели в ONNX — самостоятельная
 возможность, не связанная с тренировочным циклом или инференсом.
-Миксин используется ``LazyNet`` (требует ``self.model``, ``self.device``,
+Миксин используется ``SegmentationNet`` (требует ``self.model``, ``self.device``,
 ``self.image_size`` и ``self._resolve()`` из ``FastModel``).
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ __all__ = ["OnnxExportMixin"]
 
 
 class OnnxExportMixin:
-    """Экспорт модели в ONNX (подмешивается в ``LazyNet``)."""
+    """Экспорт модели в ONNX (подмешивается в ``SegmentationNet``)."""
 
     def export_to_onnx(
             self,

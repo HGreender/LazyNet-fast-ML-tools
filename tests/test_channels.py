@@ -2,7 +2,7 @@
 
 Регрессия на баг: 1-канальные модели (efficientnet*_unet_1ch) не обучались
 «из коробки» — датасет отдаёт RGB, дефолтная аугментация 3-канальная, а stem
-такой модели ждёт 1 канал. LazyNet теперь сам определяет каналы модели
+такой модели ждёт 1 канал. SegmentationNet теперь сам определяет каналы модели
 (get_model_in_channels) и переключается на grayscale-пайплайн; несовпадение
 каналов даёт понятную ValueError.
 """
@@ -80,7 +80,7 @@ def test_grayscale_augmentation_from_rgb():
     assert out.shape[0] == 1
 
 
-def test_lazy_net_1ch_smp_model_trains(tmp_path):
+def test_segmentation_net_1ch_smp_model_trains(tmp_path):
     """efficientnetb4_unet_1ch на RGB-данных: авто-grayscale, обучение, инференс."""
     img_dir, mask_dir = _make_data(tmp_path)
     net = fml.train(model="efficientnetb4_unet_1ch", **_train_kwargs(img_dir, mask_dir))
@@ -96,7 +96,7 @@ def test_lazy_net_1ch_smp_model_trains(tmp_path):
     assert mask.shape == (64, 64)
 
 
-def test_lazy_net_1ch_custom_model_trains(tmp_path):
+def test_segmentation_net_1ch_custom_model_trains(tmp_path):
     """Кастомная 1-канальная nn.Module через fml.train тоже получает grayscale."""
     img_dir, mask_dir = _make_data(tmp_path)
     net = fml.train(model=Tiny1chModel(), **_train_kwargs(img_dir, mask_dir))

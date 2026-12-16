@@ -10,9 +10,9 @@ Smoke-проверка установки fast-ml-tools.
 
 Что проверяется:
     1.  Импорт пакета, версия
-    2.  Публичный API: LazyNet, LazyNetOptuna
+    2.  Публичный API: SegmentationNet, SegmentationOptuna (+ alias'ы)
     3.  Подмодули: preprocessing, visualization, ml.*, logging
-    4.  Конструктор LazyNet() без аргументов
+    4.  Конструктор SegmentationNet() без аргументов
     5.  Фабрики моделей: тип архитектуры и число входных каналов
         (в т.ч. регрессионная проверка: unetpp* — UnetPlusPlus,
          *_1_channel — 1 канал)
@@ -124,8 +124,12 @@ def _check_import_package() -> str:
 # 2. Публичный API
 # ---------------------------------------------------------------------------
 def _check_public_api() -> None:
-    from fast_ml_tools import LazyNet, LazyNetOptuna
-    assert callable(LazyNet) and callable(LazyNetOptuna)
+    from fast_ml_tools import (LazyNet, LazyNetOptuna, SegmentationNet,
+                               SegmentationOptuna)
+    assert callable(SegmentationNet) and callable(SegmentationOptuna)
+    # исторические alias'ы указывают на те же классы
+    assert LazyNet is SegmentationNet
+    assert LazyNetOptuna is SegmentationOptuna
 
 
 # ---------------------------------------------------------------------------
@@ -150,11 +154,11 @@ def _check_submodules() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Конструктор LazyNet без аргументов
+# 4. Конструктор SegmentationNet без аргументов
 # ---------------------------------------------------------------------------
-def _check_lazynet_ctor() -> str:
-    from fast_ml_tools import LazyNet
-    net = LazyNet()
+def _check_segmentationnet_ctor() -> str:
+    from fast_ml_tools import SegmentationNet
+    net = SegmentationNet()
     assert net.device is not None
     return f"device={net.device}"
 
@@ -282,9 +286,9 @@ def _check_bbox() -> str:
 
 CHECKS: list[tuple[str, callable]] = [
     ("Импорт fast_ml_tools", _check_import_package),
-    ("Публичный API: LazyNet, LazyNetOptuna", _check_public_api),
+    ("Публичный API: SegmentationNet, SegmentationOptuna (+ alias'ы)", _check_public_api),
     ("Подмодули (preprocessing, visualization, ml.*, logging)", _check_submodules),
-    ("LazyNet() без аргументов", _check_lazynet_ctor),
+    ("SegmentationNet() без аргументов", _check_segmentationnet_ctor),
     ("Фабрики моделей: архитектура и входные каналы", _check_model_factories),
     ("Функции потерь: создание + вычисление", _check_losses),
     ("Метрики сегментации", _check_metrics),

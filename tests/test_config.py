@@ -2,18 +2,18 @@
 import pytest
 
 from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.lazy.lazy import LazyNet
+from fast_ml_tools.lazy.lazy import SegmentationNet
 
 
 @pytest.fixture
 def tiny_net():
-    """LazyNet без данных (только модель) — для проверки снимка параметров."""
-    return LazyNet(model_name='efficientnetb4_unet_1ch',
+    """SegmentationNet без данных (только модель) — для проверки снимка параметров."""
+    return SegmentationNet(model_name='efficientnetb4_unet_1ch',
                    train_img_dirs=None, train_mask_dirs=None)
 
 
 def test_config_roundtrip(tmp_path, tiny_net):
-    cfg = TrainConfig.from_lazy_net(tiny_net)
+    cfg = TrainConfig.from_net(tiny_net)
     path = tmp_path / "config.json"
     cfg.save(str(path))
 
@@ -26,27 +26,27 @@ def test_config_roundtrip(tmp_path, tiny_net):
 
 
 def test_config_contains_key_params(tmp_path, tiny_net):
-    cfg = TrainConfig.from_lazy_net(tiny_net)
+    cfg = TrainConfig.from_net(tiny_net)
     d = cfg.to_dict()
     for key in ("model_name", "loss_name", "epochs", "batch_size", "lr", "image_size"):
         assert key in d["params"] or key == "loss_name"  # loss_name может быть None
 
 
 def test_config_save_creates_dir(tmp_path, tiny_net):
-    cfg = TrainConfig.from_lazy_net(tiny_net)
+    cfg = TrainConfig.from_net(tiny_net)
     path = tmp_path / "nested" / "dir" / "config.json"
     cfg.save(str(path))
     assert path.exists()
 
 
-def test_lazy_net_save_config(tmp_path, tiny_net):
+def test_segmentation_net_save_config(tmp_path, tiny_net):
     path = tiny_net.save_config(str(tmp_path / "run_config.json"))
     loaded = TrainConfig.load(path)
     assert loaded.params["model_name"] == "efficientnetb4_unet_1ch"
 
 
 def test_from_config_builds_net(tmp_path):
-    """fml.from_config восстанавливает LazyNet из сохранённого конфига."""
+    """fml.from_config восстанавливает SegmentationNet из сохранённого конфига."""
     import fast_ml_tools as fml
 
     cfg = TrainConfig(
@@ -63,7 +63,7 @@ def test_from_config_builds_net(tmp_path):
     cfg.save(str(path))
 
     net = fml.from_config(str(path))
-    assert isinstance(net, LazyNet)
+    assert isinstance(net, SegmentationNet)
     assert net.model_name == "efficientnetb4_unet_1ch"
 
 
@@ -81,7 +81,7 @@ def test_train_with_config_object():
         },
     )
     net = fml.train(config=cfg)
-    assert isinstance(net, LazyNet)
+    assert isinstance(net, SegmentationNet)
     assert net.model_name == "efficientnetb4_unet_1ch"
     assert net.loss_name == "dice_bce"
     assert net.epochs == 3

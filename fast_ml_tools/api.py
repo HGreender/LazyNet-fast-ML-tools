@@ -225,7 +225,7 @@ def train(task: str | None = None,
     if spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
     # Валидация имён модели/лосса — ответственность builder'а задачи:
-    # для segmentation их выполнит LazyNet через реестры.
+    # для segmentation их выполнит SegmentationNet через реестры.
     # Приоритет: дефолты задачи < config/autodetect < явные overrides
     kwargs = dict(model=model or spec.default_model,
                   loss=loss or spec.default_loss)

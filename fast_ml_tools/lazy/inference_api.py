@@ -1,6 +1,6 @@
 """Совместимый API инференса сегментации (делегирование ``SegmentationPredictor``).
 
-Вынесено из ``lazy.py``: вся инференс-обвязка ``LazyNet`` — ленивый
+Вынесено из ``lazy.py``: вся инференс-обвязка ``SegmentationNet`` — ленивый
 предиктор и тонкие обёртки над ``SegmentationPredictor`` с сохранёнными
 историческими сигнатурами (``predict_single``/``predict_folder``/
 ``_predict_mask``/визуализации). Миксин требует ``self.model``,
@@ -16,7 +16,7 @@ __all__ = ["InferenceMixin"]
 
 
 class InferenceMixin:
-    """Инференс-методы задачи сегментации (подмешиваются в ``LazyNet``)."""
+    """Инференс-методы задачи сегментации (подмешиваются в ``SegmentationNet``)."""
 
     @property
     def predictor(self):

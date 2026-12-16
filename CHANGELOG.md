@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (унификация имён задачи сегментации)
+- **`LazyNet` → `SegmentationNet`**: основное имя класса задачи сегментации —
+  `SegmentationNet` (историческое `LazyNet` сохранено как alias — публичный API
+  не сломан). Аналогично переименованы `LazyNetOptuna` → `SegmentationOptuna`
+  и `TrainConfig.from_lazy_net()` → `TrainConfig.from_net()` (alias'ы сохранены).
+- Дефолтный `study_name` у `SegmentationOptuna`: `"lazynet_seg"` →
+  `"segmentation_seg"` (старые Optuna-исследования с прежним именем не
+  подхватываются автоматически).
+- Документация, тесты и примеры приведены к новым именам.
+
 ### Changed (декомпозиция тяжёлых модулей)
 - **`lazy/lazy.py`** (729 → 456 строк): вспомогательная логика вынесена в
   связные подмодули пакета `lazy/` — `augmentations.py` (подбор пайплайнов

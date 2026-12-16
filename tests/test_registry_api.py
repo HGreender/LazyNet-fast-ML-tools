@@ -29,12 +29,12 @@ def test_train_with_custom_registered_model():
         return nn.Conv2d(3, n_classes, kernel_size=3, padding=1)
 
     net = fml.train(task="segmentation", model="test_tiny_conv", loss="dice_bce")
-    assert isinstance(net, fml.LazyNet)
+    assert isinstance(net, fml.SegmentationNet)
     assert isinstance(net.model, nn.Conv2d)
 
 
 def test_train_unknown_names_raise():
-    with pytest.raises(ValueError):  # LazyNet валидирует имя через реестры
+    with pytest.raises(ValueError):  # SegmentationNet валидирует имя через реестры
         fml.train(task="segmentation", model="no_such_model", loss="dice_bce")
     with pytest.raises(KeyError):    # реестр задач
         fml.train(task="no_such_task")

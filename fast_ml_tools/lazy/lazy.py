@@ -1,4 +1,4 @@
-"""LazyNet — обёртка задачи сегментации: модель + данные + Engine.
+"""SegmentationNet — обёртка задачи сегментации: модель + данные + Engine.
 
 После декомпозиции модуль содержит только сборку и жизненный цикл запуска
 (конструктор, fit/fit_with_optuna, загрузка весов, логи). Вспомогательная
@@ -38,7 +38,7 @@ from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY, ModelContext
 from fast_ml_tools.visualization import plot_epochs_data
 
 
-class LazyNet(OnnxExportMixin, InferenceMixin, FastModel):
+class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
     ''' Класс для быстрого обучения моделей бинарной сегментации и инференса.
     Работает со списками папок с изображениями и масками.
 
@@ -451,6 +451,6 @@ class LazyNet(OnnxExportMixin, InferenceMixin, FastModel):
             raise FileNotFoundError(f"Файл модели не найден: {logs_path}")
 
 
-# Современное имя задачи-сегментации (историческое LazyNet сохранено как alias
-# для обратной совместимости — старый код продолжает работать без изменений)
-SegmentationNet = LazyNet
+# Историческое имя задачи-сегментации сохранено как alias для обратной
+# совместимости — старый код продолжает работать без изменений
+LazyNet = SegmentationNet

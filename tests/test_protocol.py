@@ -13,7 +13,7 @@ from fast_ml_tools.protocol import FastModel
 
 @pytest.fixture
 def seg_dirs(tmp_path):
-    """Синтетическая пара изображение+маска для LazyNet."""
+    """Синтетическая пара изображение+маска для SegmentationNet."""
     img_dir = tmp_path / "imgs"
     mask_dir = tmp_path / "masks"
     img_dir.mkdir()
@@ -41,7 +41,7 @@ def class_dirs(tmp_path):
     return root
 
 
-def test_lazy_net_implements_fast_model(seg_dirs):
+def test_segmentation_net_implements_fast_model(seg_dirs):
     img_dir, mask_dir = seg_dirs
 
     @fml.register_model("proto_protocol_conv")
@@ -49,7 +49,7 @@ def test_lazy_net_implements_fast_model(seg_dirs):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
-    net = fml.LazyNet(model_name="proto_protocol_conv", loss_name="dice_bce",
+    net = fml.SegmentationNet(model_name="proto_protocol_conv", loss_name="dice_bce",
                       train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                       image_size=(32, 32), device_id=-1, num_workers=0, verbose=False)
 
@@ -79,7 +79,7 @@ def test_config_serialization_roundtrip(seg_dirs, tmp_path):
         n = len(classes) if isinstance(classes, (list, tuple)) else classes
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.Conv2d(4, n, 1))
 
-    net = fml.LazyNet(model_name="proto_cfg_conv", loss_name="dice_bce",
+    net = fml.SegmentationNet(model_name="proto_cfg_conv", loss_name="dice_bce",
                       train_img_dirs=[str(img_dir)], train_mask_dirs=[str(mask_dir)],
                       image_size=(32, 32), device_id=-1, num_workers=0, verbose=False)
 

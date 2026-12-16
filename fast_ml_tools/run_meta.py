@@ -49,7 +49,7 @@ def _torch_version() -> str | None:
 
 
 def _dataset_sizes(net) -> dict:
-    """Размеры train/val датасетов ( LazyNet и ClassificationNet)."""
+    """Размеры train/val датасетов ( SegmentationNet и ClassificationNet)."""
     def _size(dataset):
         try:
             return len(dataset) if dataset is not None else None
@@ -95,7 +95,7 @@ def collect_run_metadata(net,
     """Собирает сводку о запуске обучения из объекта задачи (``FastModel``).
 
     Args:
-        net: объект задачи (``LazyNet``/``ClassificationNet``/наследник).
+        net: объект задачи (``SegmentationNet``/``ClassificationNet``/наследник).
         duration_sec: длительность обучения в секундах (если известна).
         extra: дополнительные поля (перекрывают автоматически собранные).
 

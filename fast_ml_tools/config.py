@@ -25,7 +25,8 @@ class SegmentationConfig:
 
     Единственный источник правды для списка полей конфига сегментации
     (``_CONFIG_FIELDS`` выводится отсюда). Имена полей зеркалят атрибуты
-    ``LazyNet`` — конфиг сериализуется через ``LazyNet._config_params()``.
+    ``SegmentationNet`` — конфиг сериализуется через
+    ``SegmentationNet._config_params()``.
     Значения по умолчанию — документация дефолтов запуска.
     """
 
@@ -74,9 +75,9 @@ class TrainConfig:
 
     Пример::
 
-        cfg = TrainConfig.from_lazy_net(net)
+        cfg = TrainConfig.from_net(net)
         cfg.save("runs/exp1/config.json")
-        net2 = TrainConfig.load("runs/exp1/config.json").build()  # новый LazyNet
+        net2 = TrainConfig.load("runs/exp1/config.json").build()  # новый SegmentationNet
     """
 
     task: str = "segmentation"
@@ -84,8 +85,8 @@ class TrainConfig:
 
     # --- конструкторы ---
     @classmethod
-    def from_lazy_net(cls, net, task: str = "segmentation") -> TrainConfig:
-        """Снимает сериализуемые параметры с объекта задачи (LazyNet и др.).
+    def from_net(cls, net, task: str = "segmentation") -> TrainConfig:
+        """Снимает сериализуемые параметры с объекта задачи (SegmentationNet и др.).
 
         Предпочтительно через контракт ``FastModel._config_params()`` —
         работает для любой задачи; fallback — перебор ``_CONFIG_FIELDS``.
@@ -101,6 +102,9 @@ class TrainConfig:
         if isinstance(params.get("image_size"), tuple):
             params["image_size"] = list(params["image_size"])
         return cls(task=getattr(net, "task", None) or task, params=params)
+
+    # Историческое имя сохранено как alias (обратная совместимость)
+    from_lazy_net = from_net
 
     @classmethod
     def from_params(cls, task: str, params: dict) -> TrainConfig:
@@ -140,7 +144,7 @@ class TrainConfig:
         from fast_ml_tools.api import train
 
         params = dict(self.params)
-        # image_size обратно в tuple (LazyNet ожидает tuple)
+        # image_size обратно в tuple (SegmentationNet ожидает tuple)
         if isinstance(params.get("image_size"), list):
             params["image_size"] = tuple(params["image_size"])
         params.update(overrides)

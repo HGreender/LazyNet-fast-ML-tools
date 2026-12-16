@@ -1,7 +1,7 @@
 """Публичный API fast-ml-tools.
 
 Модуль лёгкий: torch/cv2/smp/albumentations НЕ импортируются при импорте
-пакета — тяжёлые классы (``LazyNet``, ``SegmentationPredictor``,
+пакета — тяжёлые классы (``SegmentationNet``, ``SegmentationPredictor``,
 ``ClassificationNet``) подгружаются лениво через ``__getattr__`` (PEP 562).
 
 Базовая установка требует только numpy+tqdm; полный стек доустанавливается
@@ -40,9 +40,11 @@ from .tasks import TaskSpec
 discover_plugins()
 
 __all__ = [
+    'SegmentationNet',
+    'SegmentationOptuna',
+    # исторические имена (alias'ы, обратная совместимость)
     'LazyNet',
     'LazyNetOptuna',
-    'SegmentationNet',
     # фасад
     'train',
     'load',
@@ -84,8 +86,10 @@ __all__ = [
 # Тяжёлые классы подгружаются лениво (PEP 562): import fast_ml_tools не тянет
 # torch/cv2/smp — базовая установка остаётся лёгкой.
 _LAZY_ATTRS = {
-    "LazyNet": ("fast_ml_tools.lazy.lazy", "LazyNet"),
     "SegmentationNet": ("fast_ml_tools.lazy.lazy", "SegmentationNet"),
+    "SegmentationOptuna": ("fast_ml_tools.lazy.lazy_optuna", "SegmentationOptuna"),
+    # исторические имена (alias'ы)
+    "LazyNet": ("fast_ml_tools.lazy.lazy", "LazyNet"),
     "LazyNetOptuna": ("fast_ml_tools.lazy.lazy_optuna", "LazyNetOptuna"),
     "SegmentationPredictor": ("fast_ml_tools.inference", "SegmentationPredictor"),
     "ClassificationNet": ("fast_ml_tools.tasks.classification", "ClassificationNet"),

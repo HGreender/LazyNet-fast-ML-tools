@@ -55,7 +55,7 @@ def get_grayscale_imagenet_augmentation(phase='train', size=(512, 512)):
 
     ToGray встроен в пайплайн, поэтому его можно применять напрямую к RGB-выходу
     датасета (MultiDirsDataset всегда отдаёт RGB). Для моделей с 1-канальным
-    входом (efficientnet*_unet_1ch) LazyNet выбирает этот пайплайн автоматически.
+    входом (efficientnet*_unet_1ch) SegmentationNet выбирает этот пайплайн автоматически.
     """
     # Используем mean/std только для первого канала ImageNet или средние значения
     MEAN_GRAY = 0.485

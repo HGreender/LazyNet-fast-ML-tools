@@ -10,12 +10,12 @@ pose, VAE, diffusion, LLM).
 ## Текущее состояние (до рефакторинга)
 
 **Сильные стороны:**
-- Правильный UX-инстинкт: `LazyNet(model_name, loss_name, dirs) → fit() → predict_folder()`.
+- Правильный UX-инстинкт: `SegmentationNet(model_name, loss_name, dirs) → fit() → predict_folder()`.
 - Хорошая декомпозиция утилит: тайлинг, метрики, лоссы, аугментации, датасеты.
 - Smoke-тест установки, Optuna-интеграция, экспорт в ONNX.
 
 **Проблемы:**
-1. `LazyNet` — God-объект (~1100 строк): в одном конструкторе создание модели,
+1. `SegmentationNet` — God-объект (~1100 строк): в одном конструкторе создание модели,
    датасеты, лоадеры, оптимизатор, scheduler, трейнер, инференс, визуализация, ONNX.
 2. Жёстко зашитые `MODEL_FACTORIES`/`LOSS_FACTORIES` в `lazy.py`: добавить
    модель = править ядро (нарушение OCP).
@@ -25,7 +25,7 @@ pose, VAE, diffusion, LLM).
    optuna, pycocotools, albumentations.
 5. Дублирование: инференс-логика в `_predict_mask` / `predict_single` /
    `predict_folder`; `visualize_heatmap_contours` ≈ `visualize_folder_heatmaps`;
-   `LazyNetOptuna` дублирует ~30 параметров конструктора `LazyNet`.
+   `SegmentationOptuna` дублирует ~30 параметров конструктора `SegmentationNet`.
 6. Конфиг не сериализуется — запуск нельзя сохранить/воспроизвести.
 
 ## Целевая архитектура
@@ -40,20 +40,20 @@ fast_ml_tools/
 │                      # лоадеры): SegmentationDataModule / ClassificationDataModule [ЯДРО]
 ├── tasks/             # TaskSpec — описание задачи + builder                      [ЯДРО]
 │   ├── base.py
-│   ├── segmentation.py    # тонкая обёртка над LazyNet
+│   ├── segmentation.py    # тонкая обёртка над SegmentationNet
 │   └── classification.py  # ImageFolder + torchvision, лосс через реестр
 ├── api.py             # фасад: train/load/predict/from_config/available/info/register_*
 ├── cli.py             # fast-ml: train/predict/list/info (argparse, ленивый импорт)
 ├── inference.py       # SegmentationPredictor — единый пайплайн инференса         [ЯДРО]
 ├── config.py          # TrainConfig — сериализуемый конфиг запуска                [ЯДРО]
 ├── plugins.py         # discover_plugins() — entry points сторонних пакетов       [ЯДРО]
-├── lazy/              # LazyNet (сегментация: Engine + SegmentationDataModule),
-│                      # LazyNetOptuna                                            [ЛЕГАСИ]
+├── lazy/              # SegmentationNet (сегментация: Engine + SegmentationDataModule),
+│                      # SegmentationOptuna                                            [ЛЕГАСИ]
 └── ml/                # datasets, losses, metrics, augmentations, utils, models   [ЛЕГАСИ]
 ```
 
 Задача — не God-объект, а композиция: `DataModule → ModelSpec → Engine ← Predictor`,
-связанные `TaskSpec`, поверх тонкая обёртка (`LazyNet` / `ClassificationNet`).
+связанные `TaskSpec`, поверх тонкая обёртка (`SegmentationNet` / `ClassificationNet`).
 Новая задача должна укладываться в ~150 строк без правки ядра.
 
 ### Ключевые идеи
@@ -110,31 +110,31 @@ fast_ml_tools/
 
 5. **Сериализуемый конфиг** (ВЫПОЛНЕНО): `TrainConfig`-датакласс с
    `save()`/`load()` (JSON) и `build()` для восстановления запуска.
-   `LazyNet.save_config()` и `fml.from_config()` — воспроизводимость запусков.
+   `SegmentationNet.save_config()` и `fml.from_config()` — воспроизводимость запусков.
 
 ## План миграции (по фазам)
 
 ### Фаза 1 — каркас реестров и фасада (ВЫПОЛНЕНО)
 - `registry.py`, `tasks/`, `api.py`, декораторы `register_*`.
-- `LazyNet` резолвит имена моделей/лоссов через реестры (fallback после
+- `SegmentationNet` резолвит имена моделей/лоссов через реестры (fallback после
   legacy-словарей — полная обратная совместимость).
 - Фасад `train()/load()/predict()/available()`.
 - Тесты `tests/test_registry_api.py`.
 
-### Фаза 2 — разгрузка LazyNet (ВЫПОЛНЕНО)
+### Фаза 2 — разгрузка SegmentationNet (ВЫПОЛНЕНО)
 - Инференс вынесен в `SegmentationPredictor` (`inference.py`): единый путь
   preprocess → forward → postprocess. `predict_single`/`predict_folder`/
   `_predict_mask`/визуализации — тонкие обёртки-делегаты (сигнатуры сохранены).
 - Дубли `visualize_heatmap_contours`/`visualize_folder_heatmaps` сведены к
   общему `SegmentationPredictor.draw_contours` + `visualize_path`/`visualize_folder`.
-- `LazyNetOptuna`: принимает параметр `factory` (LazyNet-совместимая фабрика)
-  вместо жёсткой привязки к `LazyNet`.
+- `SegmentationOptuna`: принимает параметр `factory` (SegmentationNet-совместимая фабрика)
+  вместо жёсткой привязки к `SegmentationNet`.
 - `isinstance`-диспетчер метрик в `Trainer.validate()` заменён на адаптеры
   `make_metric_updater()` (специфика формата — в самих метриках).
 
 ### Фаза 3 — конфиг и воспроизводимость (ВЫПОЛНЕНО)
 - Датакласс `TrainConfig` (`config.py`) с `save()`/`load()` (JSON) и `build()`.
-- `LazyNet.save_config()` — снимок параметров запуска; `fml.from_config()` —
+- `SegmentationNet.save_config()` — снимок параметров запуска; `fml.from_config()` —
   восстановление объекта через фасад.
 
 ### Фаза 4 — новые задачи и лёгкие extras (ВЫПОЛНЕНО)
@@ -152,13 +152,13 @@ fast_ml_tools/
 свести дублирование к нулю.
 
 - **Единый тренировочный цикл.** `ml/trainer/Trainer` **удалён**. Сегментация
-  (`LazyNet`) и классификация (`ClassificationNet`) обучаются на общем
+  (`SegmentationNet`) и классификация (`ClassificationNet`) обучаются на общем
   `Engine` (`engine.py`). В Engine встроены: `BatchHandler` (генеричность по
   формату батча: дефолт `(images, targets)`, свой обработчик — для LLM/VAE/
   diffusion), callbacks (`Callback.on_epoch_end` и др.), early stopping,
   checkpoint/resume, AMP, seed, логирование и **Optuna-прuning**
   (`fit(..., optuna_trial=trial)`) + **resume из логов** (`fit(..., resume_from=)`).
-  Публичные сигнатуры `LazyNet.fit` / `fit_with_optuna` сохранены.
+  Публичные сигнатуры `SegmentationNet.fit` / `fit_with_optuna` сохранены.
 - **Декларативный реестр.** `Registry` научился: строковые фабрики
   `"module:attr"` с ленивым импортом, метод `create(name, ctx)` с адаптацией
   контракта (`factory(ctx)` — новый стиль, `factory(classes, activation)` —
@@ -179,20 +179,20 @@ fast_ml_tools/
 
 ## Обратная совместимость
 
-`LazyNet` и `LazyNetOptuna` полностью рабочи как раньше; реестры и фасад —
+`SegmentationNet` и `SegmentationOptuna` полностью рабочи как раньше; реестры и фасад —
 надстройка. Legacy-словари `MODEL_FACTORIES`/`LOSS_FACTORIES` в `lazy.py`
 **удалены** (фаза 2): их записи перенесены в реестры из `api.py`, которые
 теперь — единственная точка правды для встроенных и кастомных имён.
-`LazyNet` резолвит модели/лоссы только через `MODEL_REGISTRY`/`LOSS_REGISTRY`;
-`LazyNetOptuna` по умолчанию берёт пространства поиска из тех же реестров.
-Публичные имена `LazyNet`/`LazyNetOptuna` и сигнатуры их методов инференса
+`SegmentationNet` резолвит модели/лоссы только через `MODEL_REGISTRY`/`LOSS_REGISTRY`;
+`SegmentationOptuna` по умолчанию берёт пространства поиска из тех же реестров.
+Публичные имена `SegmentationNet`/`SegmentationOptuna` и сигнатуры их методов инференса
 сохранены — старый код продолжает работать без изменений.
 
 **Удалено в фазе 5:** внутренний модуль `ml/trainer/` (класс `Trainer`). Это
-была деталью реализации, а не публичным API: обучение шло через `LazyNet.fit`,
+была деталью реализации, а не публичным API: обучение шло через `SegmentationNet.fit`,
 который теперь использует `Engine`. Optuna-прuning и resume из логов сохранены
 (переехали в `Engine.fit` как `optuna_trial=` / `resume_from=`), поэтому
-`LazyNetOptuna` и сценарии продолжения обучения не затронуты.
+`SegmentationOptuna` и сценарии продолжения обучения не затронуты.
 
 ## Усиление после ревью (hardening)
 
@@ -208,12 +208,12 @@ fast_ml_tools/
 - **Безопасная загрузка весов.** Единый `safe_torch_load()` (`engine.py`):
   `weights_only=True` по умолчанию (чужой `.pth` не выполняет произвольный
   pickle), fallback с предупреждением для нестандартных чекпоинтов. Используется
-  в `Engine.load_checkpoint`, `LazyNet.load_weights`, `ClassificationNet`.
+  в `Engine.load_checkpoint`, `SegmentationNet.load_weights`, `ClassificationNet`.
 - **Метрики при ошибке — NaN, а не 0.0.** Ноль мог молча быть принят за
   реальное значение; теперь в логах явно `NaN` + сообщение об ошибке.
 - **Аккумуляция лосса тензором в `Engine`.** `loss.item()` на каждый батч
   вызывал GPU-синхронизацию на каждом шаге; теперь одна синхронизация на эпоху.
-- **Тест-страж `SegmentationConfig` ↔ `LazyNet`** (`tests/test_config_consistency.py`):
+- **Тест-страж `SegmentationConfig` ↔ `SegmentationNet`** (`tests/test_config_consistency.py`):
   расхождение дефолтов схемы конфига и конструктора — ошибка CI, а не молчаливый баг.
 - **Предупреждение о валидации на train** (классификация без `val_dir`).
 - **CI** (`.github/workflows/ci.yml`): ruff + pytest на push/PR; ruff и mypy

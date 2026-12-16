@@ -1,7 +1,7 @@
 """Задача бинарной/многоклассовой сегментации.
 
-Тонкая обёртка над существующим LazyNet: показывает, как задача
-выражается через TaskSpec, не требуя изменения кода LazyNet.
+Тонкая обёртка над ``SegmentationNet``: показывает, как задача
+выражается через TaskSpec, не требуя изменения кода задачи.
 """
 from __future__ import annotations
 
@@ -14,20 +14,20 @@ from fast_ml_tools.tasks.base import TaskSpec
 def build_segmentation(model: str | None = None,
                        loss: str | None = None,
                        **kwargs: Any):
-    """Создаёт LazyNet для сегментации.
+    """Создаёт SegmentationNet для сегментации.
 
     Импорты внутри функции — чтобы модуль задач не тянул torch/smp
     на этапе импорта пакета (задел под ленивые extras).
     """
     import torch.nn as nn
 
-    from fast_ml_tools.lazy.lazy import LazyNet
+    from fast_ml_tools.lazy.lazy import SegmentationNet
 
     # ``model`` может быть именем из реестра или готовым nn.Module
     # (docstring fml.train обещает оба варианта)
     if isinstance(model, nn.Module):
-        return LazyNet(model=model, loss_name=loss, **kwargs)
-    return LazyNet(model_name=model, loss_name=loss, **kwargs)
+        return SegmentationNet(model=model, loss_name=loss, **kwargs)
+    return SegmentationNet(model_name=model, loss_name=loss, **kwargs)
 
 
 SEGMENTATION_TASK = TaskSpec(

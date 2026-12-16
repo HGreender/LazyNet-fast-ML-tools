@@ -159,7 +159,7 @@ class ClassificationTrainer:
 
 
 # ---------------------------------------------------------------------------
-# Обёртка с API fit/predict (аналог LazyNet для классификации)
+# Обёртка с API fit/predict (аналог SegmentationNet для классификации)
 # ---------------------------------------------------------------------------
 
 class ClassificationNet(FastModel):

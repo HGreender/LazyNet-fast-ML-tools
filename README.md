@@ -210,18 +210,18 @@ fast_ml_tools/
 ├── inference.py    # SegmentationPredictor — единый пайплайн инференса
 ├── config.py       # TrainConfig — сериализуемый конфиг запуска
 ├── plugins.py      # discover_plugins() — entry points сторонних пакетов
-├── lazy/           # LazyNet (сегментация: Engine + SegmentationDataModule), LazyNetOptuna
+├── lazy/           # SegmentationNet (сегментация: Engine + SegmentationDataModule), SegmentationOptuna
 └── ml/             # datasets, losses, metrics, augmentations, utils, models
 ```
 
 ## Обратная совместимость
 
-Классы `LazyNet` и `LazyNetOptuna` и сигнатуры их методов инференса сохранены —
+Классы `SegmentationNet` и `SegmentationOptuna` и сигнатуры их методов инференса сохранены —
 старый код продолжает работать без изменений. Реестры и фасад — надстройка.
 
 Внутренний `ml/trainer/Trainer` удалён: сегментация и классификация обучаются
 на едином `Engine` (Optuna-прuning и resume из логов переехали в него как
-`optuna_trial=` и `resume_from=`). Публичные сигнатуры `LazyNet.fit` /
+`optuna_trial=` и `resume_from=`). Публичные сигнатуры `SegmentationNet.fit` /
 `fit_with_optuna` не изменились.
 
 Единственное видимое изменение: базовая установка (`pip install fast-ml-tools`)

@@ -5,13 +5,13 @@ from pathlib import Path
 import optuna
 import torch
 
-from fast_ml_tools import LazyNet
+from fast_ml_tools.lazy.lazy import SegmentationNet
 from fast_ml_tools.ml.augmentations import get_imagenet_encoder_augmentation
 from fast_ml_tools.paths import PathArg, resolve_path, resolve_path_list
 from fast_ml_tools.registry import LOSS_REGISTRY, MODEL_REGISTRY
 
 
-class LazyNetOptuna:
+class SegmentationOptuna:
     def __init__(
             self,
             # --- Данные ---
@@ -59,7 +59,7 @@ class LazyNetOptuna:
             positive_weight_range: tuple | None = None,
 
             # Параметры для Optuna
-            study_name: str = "lazynet_seg",
+            study_name: str = "segmentation_seg",
             direction: str = "minimize",
             factory: callable = None
     ):
@@ -104,15 +104,15 @@ class LazyNetOptuna:
 
         self.study_name = study_name
         self.direction = direction
-        # Кастомная фабрика LazyNet-совместимого объекта (для других задач/моделей);
-        # по умолчанию используется LazyNet
-        self.factory = factory or LazyNet
+        # Кастомная фабрика SegmentationNet-совместимого объекта (для других
+        # задач/моделей); по умолчанию используется SegmentationNet
+        self.factory = factory or SegmentationNet
         self.storage = f"sqlite:///{os.path.join(self.save_dir, 'study.db')}"
         self.study = None
 
     def _objective(self, trial):
         """Внутренняя функция-объектив"""
-        lazy_net = None
+        net = None
         try:
             # 1. Выбор из заданных списков
             model_name = trial.suggest_categorical('model_name', self.models_names_space)
@@ -140,7 +140,7 @@ class LazyNetOptuna:
                     self.positive_weight_range[1],
                 )
 
-            lazy_net = self.factory(
+            net = self.factory(
                 model_name=model_name,
                 model=model,
                 loss_name=loss_name,
@@ -171,7 +171,7 @@ class LazyNetOptuna:
                 positive_weight=current_pos_weight
             )
 
-            best_val_loss = lazy_net.fit_with_optuna(
+            best_val_loss = net.fit_with_optuna(
                 trial=trial,
                 save_dir=self.save_dir,
                 epochs=self.default_epochs,
@@ -181,8 +181,8 @@ class LazyNetOptuna:
             return best_val_loss
 
         finally:
-            if lazy_net is not None:
-                del lazy_net
+            if net is not None:
+                del net
 
             gc.collect()
             torch.cuda.empty_cache()
@@ -307,3 +307,8 @@ class LazyNetOptuna:
         optuna.visualization.plot_optimization_history(self.study).show()
         optuna.visualization.plot_param_importances(self.study).show()
         optuna.visualization.plot_slice(self.study).show()
+
+
+# Историческое имя сохранено как alias для обратной совместимости —
+# старый код продолжает работать без изменений
+LazyNetOptuna = SegmentationOptuna

@@ -161,8 +161,9 @@ def test_segmentation_config_is_schema_source():
 
 
 def test_segmentation_net_alias():
-    """SegmentationNet — современное имя LazyNet (тот же класс)."""
-    assert fml.SegmentationNet is fml.LazyNet
+    """LazyNet/SegmentationNet и LazyNetOptuna/SegmentationOptuna — те же классы."""
+    assert fml.LazyNet is fml.SegmentationNet
+    assert fml.LazyNetOptuna is fml.SegmentationOptuna
 
 
 # ---------------------------------------------------------------------- fml.run()

@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from fast_ml_tools import LazyNet
+from fast_ml_tools import SegmentationNet
 from fast_ml_tools.ml.datasets.multi_dirs import (
     CropWeightedSampler,
     MultiDirsDataset,
@@ -158,9 +158,9 @@ def test_tiled_predict_probs_stitch_mode_and_pad_value():
         tiled_predict_probs(model, img, stitch_mode="median", **kwargs)
 
 
-def test_lazynet_tile_stitch_mode_validation():
+def test_segmentationnet_tile_stitch_mode_validation():
     with pytest.raises(ValueError):
-        LazyNet(tile_stitch_mode="median")
+        SegmentationNet(tile_stitch_mode="median")
 
 
 def test_tiled_predict_probs_matches_manual_3ch():
@@ -235,10 +235,10 @@ def test_create_train_val_datasets_tiled(tmp_path):
     assert image.shape == (3, 128, 128)
 
 
-def test_lazy_net_predict_tiled_shapes():
+def test_segmentation_net_predict_tiled_shapes():
     torch.manual_seed(0)
     model = TinyConv3ch()
-    net = LazyNet(model=model, tile_size=64, tile_stride=48, verbose=False)
+    net = SegmentationNet(model=model, tile_size=64, tile_stride=48, verbose=False)
     img = np.random.default_rng(3).integers(0, 255, (200, 150, 3), dtype=np.uint8)
 
     binary, prob, size = net._predict_mask(img, threshold=0.5, return_probabilities=True)
@@ -252,10 +252,10 @@ def test_lazy_net_predict_tiled_shapes():
     assert np.allclose(prob, got, atol=1e-6)
 
 
-def test_lazy_net_predict_folder_tiled(tmp_path):
+def test_segmentation_net_predict_folder_tiled(tmp_path):
     torch.manual_seed(0)
     model = TinyConv3ch()
-    net = LazyNet(model=model, tile_size=64, tile_stride=48, verbose=False)
+    net = SegmentationNet(model=model, tile_size=64, tile_stride=48, verbose=False)
 
     in_dir = tmp_path / 'in'
     in_dir.mkdir()
@@ -273,11 +273,11 @@ def test_lazy_net_predict_folder_tiled(tmp_path):
     assert saved.shape == (200, 150)
 
 
-def test_lazy_net_predict_whole_page_3ch():
+def test_segmentation_net_predict_whole_page_3ch():
     """Регрессия: whole-page путь для модели без encoder stem (без тайлинга)."""
     torch.manual_seed(0)
     model = TinyConv3ch()
-    net = LazyNet(model=model, verbose=False)
+    net = SegmentationNet(model=model, verbose=False)
     img = np.random.default_rng(5).integers(0, 255, (200, 150, 3), dtype=np.uint8)
 
     binary, prob, size = net._predict_mask(img, return_probabilities=True)

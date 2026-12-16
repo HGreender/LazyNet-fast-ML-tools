@@ -37,6 +37,6 @@ jupyter lab      # или: jupyter notebook
 
 ## Legacy-ноутбуки
 
-- `LazyNet_fit_inference.ipynb`, `checkpoint_using.ipynb` — примеры с прямым
-  API `LazyNet(...)` (работают, но рекомендуется фасад `fml.train()`).
+- `SegmentationNet_fit_inference.ipynb`, `checkpoint_using.ipynb` — примеры с прямым
+  API `SegmentationNet(...)` (работают, но рекомендуется фасад `fml.train()`).
 - `process_json_to_mask.ipynb` — обработка JSON-масок.

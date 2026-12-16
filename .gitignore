@@ -228,5 +228,5 @@ logs/
 demo_data/
 demo_outputs/
 
-# Дефолтная папка артефактов LazyNet.fit()
+# Дефолтная папка артефактов SegmentationNet.fit()
 lazy_data/

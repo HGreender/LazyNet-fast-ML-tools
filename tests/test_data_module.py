@@ -1,7 +1,7 @@
 """Тесты модулей данных (DataModule) и выбора аугментаций.
 
 ``DataModule`` унифицирует построение датасетов/лоадеров для сегментации и
-классификации: обёртки задач (``LazyNet``, ``ClassificationNet``) делегируют
+классификации: обёртки задач (``SegmentationNet``, ``ClassificationNet``) делегируют
 данные модулю и собирают только модель/оптимизатор/Engine. Здесь проверяется,
 что модули работают автономно, ``resolve_augmentation`` корректно выбирает
 пайплайн под каналы модели, а обёртки делегируют атрибуты данных модулю.
@@ -16,7 +16,7 @@ from fast_ml_tools.data_module import (
     DataModule,
     SegmentationDataModule,
 )
-from fast_ml_tools.lazy.lazy import LazyNet, resolve_augmentation
+from fast_ml_tools.lazy.lazy import SegmentationNet, resolve_augmentation
 from fast_ml_tools.ml.augmentations import (
     get_grayscale_imagenet_augmentation,
     get_imagenet_encoder_augmentation,
@@ -177,11 +177,11 @@ def test_resolve_augmentation_keeps_custom_for_1ch():
 # Делегирование в обёртках задач
 # ---------------------------------------------------------------------------
 
-def test_lazy_net_delegates_to_data_module(tmp_path):
+def test_segmentation_net_delegates_to_data_module(tmp_path):
     img_dir, mask_dir = _make_seg_data(tmp_path)
     model = nn.Sequential(nn.Conv2d(3, 8, kernel_size=3, padding=1),
                           nn.Conv2d(8, 1, kernel_size=1))
-    net = LazyNet(model=model, train_img_dirs=[img_dir], train_mask_dirs=[mask_dir],
+    net = SegmentationNet(model=model, train_img_dirs=[img_dir], train_mask_dirs=[mask_dir],
                   mask_suffix="_mask", image_size=(64, 64), batch_size=2,
                   device_id=-1, num_workers=0, verbose=False,
                   train_ratio=0.75, stratify_by_mask=False)

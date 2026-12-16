@@ -2,7 +2,7 @@
 
 Публичный API принимает пути как строками, так и pathlib.Path; относительные
 пути резолвятся относительно base_dir. Здесь проверяются и сама утилита
-resolve_path, и сквозное поведение LazyNet / fml.train / fml.predict.
+resolve_path, и сквозное поведение SegmentationNet / fml.train / fml.predict.
 """
 import json
 
@@ -13,7 +13,7 @@ import torch.nn as nn
 
 import fast_ml_tools as fml
 from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.lazy.lazy import LazyNet
+from fast_ml_tools.lazy.lazy import SegmentationNet
 from fast_ml_tools.paths import resolve_path, resolve_path_list
 
 
@@ -77,16 +77,16 @@ class TestResolvePath:
         assert resolve_path("sub/model.pth", base_dir=tmp_path) == tmp_path / "sub" / "model.pth"
 
 
-# -------------------------------------------------------------------- LazyNet
+# -------------------------------------------------------------------- SegmentationNet
 
-class TestLazyNetPaths:
+class TestSegmentationNetPaths:
     def test_base_dir_resolves_model_path(self, tmp_path):
-        # Файл весов создаём заранее — LazyNet грузит их в __init__
+        # Файл весов создаём заранее — SegmentationNet грузит их в __init__
         weights = tmp_path / "models" / "best_model.pth"
         weights.parent.mkdir(parents=True)
         torch.save(TinySegModel().state_dict(), weights)
 
-        net = LazyNet(model=TinySegModel(), model_path="models/best_model.pth",
+        net = SegmentationNet(model=TinySegModel(), model_path="models/best_model.pth",
                       base_dir=tmp_path, verbose=False)
         assert net.base_dir == tmp_path
         assert net.model_path == weights
@@ -94,12 +94,12 @@ class TestLazyNetPaths:
     def test_str_paths_backward_compatible(self, tmp_path):
         weights = tmp_path / "best.pth"
         torch.save(TinySegModel().state_dict(), weights)
-        net = LazyNet(model=TinySegModel(), model_path=str(weights), verbose=False)
+        net = SegmentationNet(model=TinySegModel(), model_path=str(weights), verbose=False)
         assert net.model_path == weights  # str → Path внутри
 
     def test_train_dirs_resolved(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = LazyNet(model=TinySegModel(), loss_name="dice_bce",
+        net = SegmentationNet(model=TinySegModel(), loss_name="dice_bce",
                       train_img_dirs=["imgs"], train_mask_dirs=["masks"],
                       base_dir=tmp_path, image_size=(32, 32),
                       device_id=-1, num_workers=0, verbose=False)
@@ -109,7 +109,7 @@ class TestLazyNetPaths:
 
     def test_predict_folder_relative_output(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = LazyNet(model=TinySegModel(), image_size=(32, 32), base_dir=tmp_path,
+        net = SegmentationNet(model=TinySegModel(), image_size=(32, 32), base_dir=tmp_path,
                       device_id=-1, num_workers=0, verbose=False)
         net.predict_folder(input_dir="imgs", output_dir="predictions",
                            batch_size=2, num_workers=0,
@@ -119,7 +119,7 @@ class TestLazyNetPaths:
 
     def test_fit_saves_to_relative_paths(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = LazyNet(model=TinySegModel(), loss_name="dice_bce",
+        net = SegmentationNet(model=TinySegModel(), loss_name="dice_bce",
                       train_img_dirs=["imgs"], train_mask_dirs=["masks"],
                       base_dir=tmp_path, image_size=(32, 32), epochs=1,
                       batch_size=2, device_id=-1, num_workers=0, verbose=False)
@@ -191,22 +191,22 @@ class TestFacadePaths:
 class TestConfigPathSerialization:
     def test_path_fields_serializable(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = LazyNet(model=TinySegModel(), loss_name="dice_bce",
+        net = SegmentationNet(model=TinySegModel(), loss_name="dice_bce",
                       train_img_dirs=["imgs"], train_mask_dirs=["masks"],
                       base_dir=tmp_path, image_size=(32, 32),
                       device_id=-1, num_workers=0, verbose=False)
-        cfg = TrainConfig.from_lazy_net(net)
+        cfg = TrainConfig.from_net(net)
         # Path → str: JSON сериализуем без ошибок
         json.dumps(cfg.to_dict())
         assert cfg.params["train_img_dirs"] == [str(tmp_path / "imgs")]
 
     def test_save_load_roundtrip_with_path(self, tmp_path):
         _make_tiny_dataset(tmp_path)
-        net = LazyNet(model=TinySegModel(), loss_name="dice_bce",
+        net = SegmentationNet(model=TinySegModel(), loss_name="dice_bce",
                       train_img_dirs=["imgs"], train_mask_dirs=["masks"],
                       base_dir=tmp_path, image_size=(32, 32),
                       device_id=-1, num_workers=0, verbose=False)
         cfg_path = tmp_path / "cfg" / "run_config.json"
-        TrainConfig.from_lazy_net(net).save(cfg_path)  # save принимает Path
+        TrainConfig.from_net(net).save(cfg_path)  # save принимает Path
         loaded = TrainConfig.load(cfg_path)            # load принимает Path
         assert loaded.params["train_img_dirs"] == [str(tmp_path / "imgs")]

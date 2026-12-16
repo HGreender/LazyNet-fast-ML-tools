@@ -108,5 +108,5 @@ def test_train_with_data_folder_segmentation(seg_suffix, tmp_path):
     net = fml.train(data=str(seg_suffix), model="proto_tiny_conv", loss="dice_bce",
                     image_size=(16, 16), epochs=1, batch_size=2,
                     device_id=-1, num_workers=0, verbose=False)
-    assert isinstance(net, fml.LazyNet)
+    assert isinstance(net, fml.SegmentationNet)
     assert net.mask_suffix == "_mask"

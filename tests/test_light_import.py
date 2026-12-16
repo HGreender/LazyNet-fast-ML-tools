@@ -16,12 +16,12 @@ def test_import_package_without_torch_stack():
 
 
 def test_heavy_classes_load_lazily():
-    """Подпроцесс: до обращения к LazyNet torch не импортирован, после — импортирован."""
+    """Подпроцесс: до обращения к SegmentationNet torch не импортирован, после — импортирован."""
     code = (
         "import sys;"
         "import fast_ml_tools;"
         "assert 'torch' not in sys.modules;"
-        "cls = fast_ml_tools.LazyNet;"
+        "cls = fast_ml_tools.SegmentationNet;"
         "assert cls is not None;"
         "assert 'torch' in sys.modules"
     )
