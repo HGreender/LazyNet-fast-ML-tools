@@ -305,11 +305,15 @@ class ClassificationNet(FastModel):
 
     def fit(self,
             save_model_path: PathArg = './lazy_data/models/best_classifier.pth',
-            auto_save_config: bool = True):
+            auto_save_config: bool = True,
+            auto_save_metadata: bool = True):
         if self.trainer is None:
             raise RuntimeError("Невозможно запустить fit(): нет train_dir/модели/лоадера")
+        import time
         save_model_path = resolve_path(save_model_path, self.base_dir)
-        self.trainer.fit(epochs=self._epochs, save_path=save_model_path)
+        _t0 = time.monotonic()
+        best_loss = self.trainer.fit(epochs=self._epochs, save_path=save_model_path)
+        duration_sec = time.monotonic() - _t0
         self.model_path = save_model_path
 
         # Автосохранение конфига запуска рядом с весами (воспроизводимость)
@@ -323,6 +327,20 @@ class ClassificationNet(FastModel):
             except Exception as e:  # noqa: BLE001 — конфиг не роняет обучение
                 if self.verbose:
                     print(f"Не удалось сохранить конфиг запуска: {e}")
+
+        # Автосохранение метаданных обучения рядом с весами (аудит запуска)
+        if auto_save_metadata:
+            try:
+                from fast_ml_tools.run_meta import (METADATA_FILENAME,
+                                                    save_run_metadata)
+                meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                                         METADATA_FILENAME)
+                # у классификации нет train_logs — best loss передаём явно
+                save_run_metadata(self, meta_path, duration_sec=duration_sec,
+                                  extra={"best_loss": float(best_loss)})
+            except Exception as e:  # noqa: BLE001 — метаданные не роняют обучение
+                if self.verbose:
+                    print(f"Не удалось сохранить метаданные обучения: {e}")
     def predict_image(self, image_rgb, top_k: int = 1):
         """[(class_name, prob), ...] для одного RGB-изображения."""
         import numpy as np

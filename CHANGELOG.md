@@ -31,7 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   возвращает словарь путей (`model_path`, `config_path`, `predictions`)
 - **`SegmentationNet`** — современное имя `LazyNet` (тот же класс; alias
   для обратной совместимости)
-- Тесты: `test_v3.py` (11 новых тестов; всего 128)
+- **Метаданные обучения** (`run_meta.py`): `fit()` автоматически сохраняет
+  `run_metadata.json` рядом с весами — timestamp, версии библиотеки/Python/torch,
+  git-коммит, устройство, размеры датасетов, best loss, метрики финальной эпохи,
+  длительность; отключается `auto_save_metadata=False`; `fml.run()` возвращает
+  `metadata_path` в результате
+- **uv**: `[dependency-groups] dev` (PEP 735) в `pyproject.toml` + лок-файл
+  `uv.lock`; `uv sync --extra seg --group dev`, `uv run pytest`, `uv run fast-ml`
+- Тесты: `test_v3.py` (11 тестов), `test_run_meta.py` (4 теста; всего 132)
 
 ### Fixed (V3)
 - Двойная вложенность `run_config.json` при заданном `base_dir`/`name`:

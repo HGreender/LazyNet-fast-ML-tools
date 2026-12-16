@@ -404,7 +404,8 @@ def run(data: PathArg,
     Пример::
 
         result = fml.run("data/", name="exp1", test_dir="test/")
-        # {'model_path': ..., 'config_path': ..., 'predictions': ...}
+        # {'model_path': ..., 'config_path': ..., 'metadata_path': ...,
+        #  'predictions': ...}
 
     Args:
         data: папка с данными (формат и задача определяются автоматически).
@@ -419,6 +420,7 @@ def run(data: PathArg,
 
     Returns:
         Словарь путей артефактов: ``model_path``, ``config_path``,
+        ``metadata_path`` (``run_metadata.json`` — итог обучения),
         ``predictions`` (если задан ``test_dir``).
     """
     net = train(data=data, task=task, model=model, loss=loss,
@@ -427,8 +429,11 @@ def run(data: PathArg,
 
     result: dict[str, Any] = {"model_path": getattr(net, "model_path", None)}
     if result["model_path"] is not None:
-        config_path = Path(os.fspath(result["model_path"])).parent / "run_config.json"
+        model_dir = Path(os.fspath(result["model_path"])).parent
+        config_path = model_dir / "run_config.json"
         result["config_path"] = str(config_path) if config_path.exists() else None
+        meta_path = model_dir / "run_metadata.json"
+        result["metadata_path"] = str(meta_path) if meta_path.exists() else None
     if test_dir is not None:
         result["predictions"] = net.predict(test_dir, **(predict_kwargs or {}))
     return result

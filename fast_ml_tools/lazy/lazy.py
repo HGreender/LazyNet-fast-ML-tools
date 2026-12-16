@@ -429,7 +429,8 @@ class LazyNet(FastModel):
             save_logs_path: PathArg = './lazy_data/logs/training_logs.json',
             save_checkpoint_path: PathArg = None,
             load_checkpoint_path: PathArg = None,
-            auto_save_config: bool = True
+            auto_save_config: bool = True,
+            auto_save_metadata: bool = True
     ):
         if self.trainer is None:
             raise RuntimeError(
@@ -444,6 +445,8 @@ class LazyNet(FastModel):
         os.makedirs(os.path.dirname(save_model_path) or '.', exist_ok=True)
         os.makedirs(os.path.dirname(save_logs_path) or '.', exist_ok=True)
 
+        import time
+        _t0 = time.monotonic()
         result = self.trainer.fit(
             epochs=self.epochs,
             save_path=save_model_path,
@@ -451,6 +454,7 @@ class LazyNet(FastModel):
             save_checkpoint_path=save_checkpoint_path,
             resume_from=load_checkpoint_path
         )
+        duration_sec = time.monotonic() - _t0
         self.train_logs = result["train_logs"]
 
         self.model_path = save_model_path
@@ -467,6 +471,19 @@ class LazyNet(FastModel):
             except Exception as e:
                 if self.verbose:
                     print(f"Не удалось сохранить конфиг запуска: {e}")
+
+        # Автосохранение метаданных обучения рядом с весами (аудит запуска):
+        # итог — best loss, метрики, длительность, версии, git-коммит
+        if auto_save_metadata:
+            try:
+                from fast_ml_tools.run_meta import (METADATA_FILENAME,
+                                                    save_run_metadata)
+                meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                                         METADATA_FILENAME)
+                save_run_metadata(self, meta_path, duration_sec=duration_sec)
+            except Exception as e:
+                if self.verbose:
+                    print(f"Не удалось сохранить метаданные обучения: {e}")
 
     def _config_params(self) -> dict:
         """Сериализуемые параметры запуска (единый контракт FastModel)."""

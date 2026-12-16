@@ -16,6 +16,17 @@ pip install -e ".[tune]"    # + Optuna-тюнинг
 pip install -e ".[all]"     # всё сразу
 ```
 
+### uv (рекомендуется для разработки)
+
+```bash
+uv sync --extra seg --group dev   # окружение + стек сегментации + pytest
+uv run pytest                     # тесты без ручной активации venv
+uv run fast-ml run data/          # CLI внутри проектного окружения
+```
+
+Лок-файл — `uv.lock` (обновить: `uv lock`). Dev-зависимости объявлены
+в `[dependency-groups]` `pyproject.toml` (PEP 735).
+
 `import fast_ml_tools` не тянет torch/cv2 — тяжёлые классы подгружаются
 лениво при первом использовании, поэтому реестры и фасад доступны даже
 без установленного ML-стека.
@@ -107,11 +118,17 @@ fml.info("efficientnetb4_unet")  # {'task': 'segmentation', 'in_channels': 3, 'p
 
 ## Воспроизводимость запусков
 
-Конфиг запуска сериализуется в JSON и восстанавливается одной строкой:
+`fit()` автоматически кладёт рядом с весами два файла:
+
+- `run_config.json` — входные параметры запуска (воспроизводимость);
+- `run_metadata.json` — итог обучения: timestamp, версии библиотеки/Python/torch,
+  git-коммит, устройство, размеры датасетов, best loss, метрики, длительность.
+
+Конфиг сериализуется в JSON и восстанавливается одной строкой:
 
 ```python
-net.fit(save_model_path="runs/best.pth")
-net.save_config("runs/run_config.json")     # снимок параметров
+net.fit(save_model_path="runs/best.pth")   # рядом: run_config.json + run_metadata.json
+net.save_config("runs/run_config.json")    # снимок параметров вручную
 
 # позже — восстановление того же запуска:
 net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")

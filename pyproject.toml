@@ -82,6 +82,15 @@ all = [
     "fast-ml-tools[tune]",
 ]
 
+# uv: группа dev-зависимостей (PEP 735) — ставится вместе с extras:
+#   uv sync --extra seg --group dev   — окружение для разработки
+#   uv run pytest                     — тесты без ручной активации venv
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "loguru>=0.7.0",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["fast_ml_tools"]
 

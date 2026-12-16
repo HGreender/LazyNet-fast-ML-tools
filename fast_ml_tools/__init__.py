@@ -7,6 +7,7 @@
 Базовая установка требует только numpy+tqdm; полный стек доустанавливается
 extras'ами: ``pip install fast-ml-tools[seg]`` / ``[classify]`` / ``[all]``.
 """
+from . import run_meta
 from ._version import __version__
 from .api import (available,
                   from_config,
@@ -64,6 +65,7 @@ __all__ = [
     'SegmentationConfig',
     'SegmentationPredictor',
     'Engine',
+    'run_meta',
     'resolve_path',
     'resolve_path_list',
     'PathArg',
