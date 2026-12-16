@@ -6,7 +6,7 @@
 
 Структура пакета ``tasks/segmentation/``:
 
-- ``net.py`` — ``SegmentationNet`` (бывш. ``LazyNet``): модель + данные + Engine;
+- ``net.py`` — ``SegmentationNet``: модель + данные + Engine;
 - ``augmentations.py`` — подбор пайплайнов аугментаций;
 - ``inference.py`` — ``InferenceMixin`` (predict/visualize-делегаты);
 - ``onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
@@ -22,8 +22,6 @@ from fast_ml_tools.tasks.base import TaskSpec
 __all__ = [
     "SegmentationNet",
     "SegmentationOptuna",
-    "LazyNet",
-    "LazyNetOptuna",
     "SEGMENTATION_TASK",
     "build_segmentation",
 ]
@@ -33,14 +31,12 @@ __all__ = [
 # тоже грузится лениво — только при обращении к SegmentationOptuna.
 _LAZY_ATTRS = {
     "SegmentationNet": "net",
-    "LazyNet": "net",
     "SegmentationOptuna": "optuna",
-    "LazyNetOptuna": "optuna",
 }
 
 
 def __getattr__(name: str):
-    """Ленивая загрузка SegmentationNet/LazyNet/SegmentationOptuna (PEP 562)."""
+    """Ленивая загрузка SegmentationNet/SegmentationOptuna (PEP 562)."""
     if name in _LAZY_ATTRS:
         import importlib
         module = importlib.import_module(

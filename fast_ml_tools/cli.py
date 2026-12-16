@@ -143,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_predict = sub.add_parser("predict", help="инференс папки (задача восстанавливается из run_config.json)")
     p_predict.add_argument("weights", help="путь к .pth с весами")
     p_predict.add_argument("input_dir", help="папка с изображениями")
-    p_predict.add_argument("output_dir", nargs="?", default="./lazy_data/predictions/",
+    p_predict.add_argument("output_dir", nargs="?", default="./fml_data/predictions/",
                            help="папка для результатов")
     p_predict.set_defaults(func=_cmd_predict)
 

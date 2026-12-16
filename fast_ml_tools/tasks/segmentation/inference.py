@@ -1,6 +1,6 @@
 """Совместимый API инференса сегментации (делегирование ``SegmentationPredictor``).
 
-Вынесено из ``net.py`` (бывш. ``lazy.py``): вся инференс-обвязка ``SegmentationNet`` — ленивый
+Вынесено из ``net.py``: вся инференс-обвязка ``SegmentationNet`` — ленивый
 предиктор и тонкие обёртки над ``SegmentationPredictor`` с сохранёнными
 историческими сигнатурами (``predict_single``/``predict_folder``/
 ``_predict_mask``/визуализации). Миксин требует ``self.model``,
@@ -104,7 +104,7 @@ class InferenceMixin:
     def predict_folder(
             self,
             input_dir: PathArg,
-            output_dir: PathArg = './lazy_data/predictions/',
+            output_dir: PathArg = './fml_data/predictions/',
             threshold: float = 0.5,
             save_masks: bool = True,
             save_concat: bool = True,
@@ -158,7 +158,7 @@ class InferenceMixin:
     def visualize_folder_heatmaps(
             self,
             input_dir: PathArg,
-            output_dir: PathArg = './lazy_data/heatmap_viz/',
+            output_dir: PathArg = './fml_data/heatmap_viz/',
             min_threshold: float = 1e-5,
             class_idx: int = 0,
             save_contours_only: bool = False

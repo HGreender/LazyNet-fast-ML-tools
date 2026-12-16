@@ -42,9 +42,6 @@ discover_plugins()
 __all__ = [
     'SegmentationNet',
     'SegmentationOptuna',
-    # исторические имена (alias'ы, обратная совместимость)
-    'LazyNet',
-    'LazyNetOptuna',
     # фасад
     'train',
     'load',
@@ -88,9 +85,6 @@ __all__ = [
 _LAZY_ATTRS = {
     "SegmentationNet": ("fast_ml_tools.tasks.segmentation.net", "SegmentationNet"),
     "SegmentationOptuna": ("fast_ml_tools.tasks.segmentation.optuna", "SegmentationOptuna"),
-    # исторические имена (alias'ы)
-    "LazyNet": ("fast_ml_tools.tasks.segmentation.net", "LazyNet"),
-    "LazyNetOptuna": ("fast_ml_tools.tasks.segmentation.optuna", "LazyNetOptuna"),
     "SegmentationPredictor": ("fast_ml_tools.inference", "SegmentationPredictor"),
     "ClassificationNet": ("fast_ml_tools.tasks.classification", "ClassificationNet"),
     "ClassDirsDataset": ("fast_ml_tools.tasks.classification", "ClassDirsDataset"),

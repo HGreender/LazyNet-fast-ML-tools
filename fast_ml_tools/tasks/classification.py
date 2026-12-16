@@ -152,7 +152,7 @@ class ClassificationTrainer:
             extra_stats_fn=extra_stats,
         )
 
-    def fit(self, epochs: int, save_path: str = './lazy_data/models/best_classifier.pth'):
+    def fit(self, epochs: int, save_path: str = './fml_data/models/best_classifier.pth'):
         """Обучение; возвращает best_loss (совместимость со старым API)."""
         result = self._engine.fit(epochs=epochs, save_path=save_path)
         return result["best_loss"]
@@ -308,7 +308,7 @@ class ClassificationNet(FastModel):
         }
 
     def fit(self,
-            save_model_path: PathArg = './lazy_data/models/best_classifier.pth',
+            save_model_path: PathArg = './fml_data/models/best_classifier.pth',
             auto_save_config: bool = True,
             auto_save_metadata: bool = True):
         if self.trainer is None:
@@ -358,12 +358,12 @@ class ClassificationNet(FastModel):
         return [(self.classes[i] if self.classes else str(i), float(probs[i])) for i in top_idx]
 
     def predict(self, input_dir: PathArg,
-                output_dir: PathArg = './lazy_data/class_predictions/'):
+                output_dir: PathArg = './fml_data/class_predictions/'):
         """Единый контракт FastModel: алиас ``predict_folder``."""
         return self.predict_folder(input_dir, output_dir=output_dir)
 
     def predict_folder(self, input_dir: PathArg,
-                       output_dir: PathArg = './lazy_data/class_predictions/'):
+                       output_dir: PathArg = './fml_data/class_predictions/'):
         """Пакетный предикт папки; сохраняет CSV с классами и вероятностями."""
         import csv
 

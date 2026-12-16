@@ -307,8 +307,3 @@ class SegmentationOptuna:
         optuna.visualization.plot_optimization_history(self.study).show()
         optuna.visualization.plot_param_importances(self.study).show()
         optuna.visualization.plot_slice(self.study).show()
-
-
-# Историческое имя сохранено как alias для обратной совместимости —
-# старый код продолжает работать без изменений
-LazyNetOptuna = SegmentationOptuna

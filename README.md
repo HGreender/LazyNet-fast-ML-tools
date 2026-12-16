@@ -80,7 +80,7 @@ net = fml.train(task="segmentation",
                 loss="dice_focal",
                 train_img_dirs=["data/imgs"],
                 train_mask_dirs=["data/masks"])
-net.fit()                       # -> ./lazy_data/models/best_model.pth (+ run_config.json)
+net.fit()                       # -> ./fml_data/models/best_model.pth (+ run_config.json)
 
 # инференс одной строкой: задача и архитектура восстанавливаются из run_config.json,
 # который fit() кладёт рядом с весами — task/model указывать не нужно:
@@ -210,7 +210,6 @@ fast_ml_tools/
 ├── inference.py    # SegmentationPredictor — единый пайплайн инференса
 ├── config.py       # TrainConfig — сериализуемый конфиг запуска
 ├── plugins.py      # discover_plugins() — entry points сторонних пакетов
-├── lazy/           # ЛЕГАСИ-shim: реэкспорты tasks/segmentation (обратная совместимость)
 └── ml/             # datasets, losses, metrics, augmentations, utils, models
 ```
 
@@ -218,6 +217,12 @@ fast_ml_tools/
 
 Классы `SegmentationNet` и `SegmentationOptuna` и сигнатуры их методов инференса сохранены —
 старый код продолжает работать без изменений. Реестры и фасад — надстройка.
+
+Исторические alias'ы эпохи `LazyNet` **удалены**: `LazyNet` / `LazyNetOptuna`
+(используйте `SegmentationNet` / `SegmentationOptuna`), `TrainConfig.from_lazy_net()`
+(используйте `TrainConfig.from_net()`), shim-пакет `fast_ml_tools.lazy/`
+(используйте `fast_ml_tools.tasks.segmentation` или корень `fast_ml_tools`).
+Дефолтный каталог артефактов — `./fml_data/` (ранее `./lazy_data/`).
 
 Внутренний `ml/trainer/Trainer` удалён: сегментация и классификация обучаются
 на едином `Engine` (Optuna-прuning и resume из логов переехали в него как

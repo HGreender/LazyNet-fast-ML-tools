@@ -103,9 +103,6 @@ class TrainConfig:
             params["image_size"] = list(params["image_size"])
         return cls(task=getattr(net, "task", None) or task, params=params)
 
-    # Историческое имя сохранено как alias (обратная совместимость)
-    from_lazy_net = from_net
-
     @classmethod
     def from_params(cls, task: str, params: dict) -> TrainConfig:
         """Конфиг из произвольных сериализуемых параметров задачи."""

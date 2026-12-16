@@ -69,7 +69,7 @@ class FastModel:
         # Path → str, tuple → list — конфиг всегда JSON-совместим
         return TrainConfig.from_params(self.task, self._config_params())
 
-    def save_config(self, path: PathArg = './lazy_data/models/run_config.json'):
+    def save_config(self, path: PathArg = './fml_data/models/run_config.json'):
         """Сохраняет конфиг запуска в JSON (воспроизводимость).
 
         Позже запуск восстанавливается одной строкой::

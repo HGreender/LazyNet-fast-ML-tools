@@ -160,34 +160,6 @@ def test_segmentation_config_is_schema_source():
     assert "epochs" in _CONFIG_FIELDS
 
 
-def test_segmentation_net_alias():
-    """LazyNet/SegmentationNet и LazyNetOptuna/SegmentationOptuna — те же классы."""
-    assert fml.LazyNet is fml.SegmentationNet
-    assert fml.LazyNetOptuna is fml.SegmentationOptuna
-
-
-def test_legacy_lazy_shims():
-    """fast_ml_tools.lazy.* — shim'и: реэкспортируют классы из tasks/segmentation."""
-    import fast_ml_tools.lazy.augmentations as legacy_aug
-    import fast_ml_tools.lazy.inference_api as legacy_inf
-    import fast_ml_tools.lazy.lazy as legacy_lazy
-    import fast_ml_tools.lazy.lazy_optuna as legacy_opt
-    import fast_ml_tools.lazy.onnx as legacy_onnx
-    from fast_ml_tools.tasks.segmentation import augmentations, inference, net, onnx, optuna
-
-    assert legacy_lazy.SegmentationNet is net.SegmentationNet
-    assert legacy_lazy.LazyNet is net.LazyNet
-    assert legacy_lazy.InferenceMixin is inference.InferenceMixin
-    assert legacy_lazy.OnnxExportMixin is onnx.OnnxExportMixin
-    assert legacy_lazy.resolve_augmentation is augmentations.resolve_augmentation
-    assert legacy_lazy.identity_collate is augmentations.identity_collate
-    assert legacy_aug.build_augmentations is augmentations.build_augmentations
-    assert legacy_inf.InferenceMixin is inference.InferenceMixin
-    assert legacy_onnx.OnnxExportMixin is onnx.OnnxExportMixin
-    assert legacy_opt.SegmentationOptuna is optuna.SegmentationOptuna
-    assert legacy_opt.LazyNetOptuna is optuna.LazyNetOptuna
-
-
 # ---------------------------------------------------------------------- fml.run()
 
 def test_fml_run_e2e(tmp_path, monkeypatch):

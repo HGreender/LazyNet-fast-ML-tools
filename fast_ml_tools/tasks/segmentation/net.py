@@ -7,9 +7,6 @@
 - ``augmentations.py`` — подбор пайплайнов аугментаций;
 - ``onnx.py`` — ``OnnxExportMixin`` (экспорт в ONNX);
 - ``inference.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
-
-Исторические пути импорта (``fast_ml_tools.lazy.*``) сохранены как
-shim-реэкспорты — старый код продолжает работать без изменений.
 """
 import os
 from pathlib import Path
@@ -306,8 +303,8 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         self.model.to(self.device)
     def fit(
             self,
-            save_model_path: PathArg = './lazy_data/models/best_model.pth',
-            save_logs_path: PathArg = './lazy_data/logs/training_logs.json',
+            save_model_path: PathArg = './fml_data/models/best_model.pth',
+            save_logs_path: PathArg = './fml_data/logs/training_logs.json',
             save_checkpoint_path: PathArg = None,
             load_checkpoint_path: PathArg = None,
             auto_save_config: bool = True,
@@ -373,7 +370,7 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
 
     def predict(self,
                 input_dir: PathArg,
-                output_dir: PathArg = './lazy_data/predictions/',
+                output_dir: PathArg = './fml_data/predictions/',
                 **kwargs):
         """Единый контракт FastModel: алиас ``predict_folder``."""
         return self.predict_folder(input_dir, output_dir=output_dir, **kwargs)
@@ -442,8 +439,3 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             )
         else:
             raise FileNotFoundError(f"Файл модели не найден: {logs_path}")
-
-
-# Историческое имя задачи-сегментации сохранено как alias для обратной
-# совместимости — старый код продолжает работать без изменений
-LazyNet = SegmentationNet

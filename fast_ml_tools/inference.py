@@ -197,7 +197,7 @@ class SegmentationPredictor:
 
     def predict_folder(self,
                        input_dir: PathArg,
-                       output_dir: PathArg = './lazy_data/predictions/',
+                       output_dir: PathArg = './fml_data/predictions/',
                        threshold: float = 0.5,
                        save_masks: bool = True,
                        save_concat: bool = True,
@@ -442,7 +442,7 @@ class SegmentationPredictor:
 
     def visualize_folder(self,
                          input_dir: PathArg,
-                         output_dir: PathArg = './lazy_data/heatmap_viz/',
+                         output_dir: PathArg = './fml_data/heatmap_viz/',
                          min_threshold: float = 1e-5,
                          class_idx: int = 0,
                          use_tiling: bool | None = None):

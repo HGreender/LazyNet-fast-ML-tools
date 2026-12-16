@@ -1,6 +1,6 @@
 """ONNX-экспорт для задачи сегментации.
 
-Вынесено из ``net.py`` (бывш. ``lazy.py``): экспорт модели в ONNX — самостоятельная
+Вынесено из ``net.py``: экспорт модели в ONNX — самостоятельная
 возможность, не связанная с тренировочным циклом или инференсом.
 Миксин используется ``SegmentationNet`` (требует ``self.model``, ``self.device``,
 ``self.image_size`` и ``self._resolve()`` из ``FastModel``).
@@ -21,7 +21,7 @@ class OnnxExportMixin:
 
     def export_to_onnx(
             self,
-            onnx_path: PathArg = './lazy_data/models/model.onnx',
+            onnx_path: PathArg = './fml_data/models/model.onnx',
             input_shape: tuple = None,
             opset_version: int = 17,
             dynamic_axes: dict = None
