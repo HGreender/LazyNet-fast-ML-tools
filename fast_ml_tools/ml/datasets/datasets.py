@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 
 import cv2
+from loguru import logger
 from torch.utils.data import Dataset
 
 from fast_ml_tools.ml.datasets.base import TiledPairsDataset
@@ -64,7 +65,7 @@ class MultiDirsDataset(TiledPairsDataset):
         # Собираем все валидные пары из всех папок
         samples, _ = collect_pairs(img_dirs, mask_dirs, self.mask_suffixes)
 
-        print(f"MultiDirsDataset: найдено {len(samples)} валидных пар изображение-маска")
+        logger.info(f"MultiDirsDataset: найдено {len(samples)} валидных пар изображение-маска")
 
         if len(samples) == 0:
             raise ValueError("Не найдено ни одной валидной пары изображение-маска!")

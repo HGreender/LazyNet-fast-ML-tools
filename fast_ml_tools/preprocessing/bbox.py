@@ -1,15 +1,20 @@
-'''Функции для создания bounding box'ов'''
+"""Функции для создания и преобразования bounding box'ов.
+
+Домен-агностический API: бинарная маска → прямоугольник
+(x_min, y_min, x_max, y_max) → YOLO-формат. Историческое имя
+``get_expanded_heart_bbox`` сохранено как алиас (легаси медицинского проекта).
+"""
 
 import numpy as np
 
 
-def get_mask_bbox(heart_mask: np.ndarray) -> tuple[int, int, int, int]:
+def get_mask_bbox(mask: np.ndarray) -> tuple[int, int, int, int]:
     """
     Вычисляет минимальный ограничивающий прямоугольник (bounding box)
     вокруг размеченной области по бинарной маске.
 
     Args:
-        heart_mask: Бинарная маска сердца (2D numpy array)
+        mask: Бинарная маска (2D numpy array)
 
     Returns:
         Tuple (x_min, y_min, x_max, y_max)
@@ -18,10 +23,10 @@ def get_mask_bbox(heart_mask: np.ndarray) -> tuple[int, int, int, int]:
         ValueError: Если маска пустая
     """
     # Находим координаты ненулевых пикселей
-    rows, cols = np.where(heart_mask > 0)
+    rows, cols = np.where(mask > 0)
 
     if len(rows) == 0:
-        raise ValueError("Маска сердца пустая")
+        raise ValueError("Маска пустая")
 
     # Вычисляем границы
     y_min = int(np.min(rows))
@@ -63,16 +68,16 @@ def expand_bbox(
     return (x_min_expanded, y_min_expanded, x_max_expanded, y_max_expanded)
 
 
-def get_expanded_heart_bbox(
-        heart_mask: np.ndarray,
+def get_expanded_bbox(
+        mask: np.ndarray,
         expand_width: int = 0,
         expand_height: int = 0
 ) -> tuple[int, int, int, int]:
     """
-    Комбинирует поиск bounding box сердца и его расширение.
+    Комбинирует поиск bounding box по маске и его расширение.
 
     Args:
-        heart_mask: Бинарная маска сердца (2D numpy array)
+        mask: Бинарная маска (2D numpy array)
         expand_width: Расширение по ширине в пикселях (с каждой стороны)
         expand_height: Расширение по высоте в пикселях (с каждой стороны)
 
@@ -83,13 +88,26 @@ def get_expanded_heart_bbox(
         ValueError: Если маска пустая
     """
     # Получаем исходный bbox
-    bbox = get_mask_bbox(heart_mask)
+    bbox = get_mask_bbox(mask)
 
     # Расширяем его
-    height, width = heart_mask.shape
+    height, width = mask.shape
     expanded_bbox = expand_bbox(bbox, width, height, expand_width, expand_height)
 
     return expanded_bbox
+
+
+def get_expanded_heart_bbox(
+        heart_mask: np.ndarray,
+        expand_width: int = 0,
+        expand_height: int = 0
+) -> tuple[int, int, int, int]:
+    """Устаревшее доменно-специфичное имя :func:`get_expanded_bbox`.
+
+    Сохранено для обратной совместимости с легаси-кодом (медицинский проект):
+    семантика идентична — bbox по бинарной маске с расширением.
+    """
+    return get_expanded_bbox(heart_mask, expand_width, expand_height)
 
 
 def bbox_to_yolo_format(

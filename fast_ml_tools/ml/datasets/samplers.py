@@ -9,6 +9,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 import torch
+from loguru import logger
 from torch.utils.data import Sampler, WeightedRandomSampler
 
 __all__ = ["CropWeightedSampler", "create_weighted_sampler"]
@@ -49,7 +50,7 @@ def create_weighted_sampler(dataset,
         WeightedRandomSampler (или CropWeightedSampler для random-crop режима)
     """
     if getattr(dataset, 'tile_mode', None) == 'random':
-        print(f"WeightedSampler: random-crop mode, positive_weight={positive_weight}")
+        logger.info(f"WeightedSampler: random-crop mode, positive_weight={positive_weight}")
         return CropWeightedSampler(dataset, positive_weight=positive_weight)
 
     weights = []
@@ -71,8 +72,8 @@ def create_weighted_sampler(dataset,
                 weights.extend([1.0] * count)
                 negative_count += 1
 
-    print(f"WeightedSampler: positive={positive_count}, negative={negative_count}, "
-          f"weight ratio={positive_weight}:1")
+    logger.info(f"WeightedSampler: positive={positive_count}, negative={negative_count}, "
+                f"weight ratio={positive_weight}:1")
 
     sampler = WeightedRandomSampler(weights, len(weights), replacement=True)
     return sampler

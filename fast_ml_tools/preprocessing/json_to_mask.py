@@ -1,7 +1,14 @@
+"""Конвертация JSON-аннотаций (полигоны) в бинарные маски.
+
+Поддерживает структуру аннотаций items → annotations, получение размера
+изображения из JSON или оригинального файла, опционально — DICOM
+(pydicom импортируется лениво, только при is_dicom=True).
+"""
 import json
 import os
 
 import numpy as np
+from loguru import logger
 from PIL import Image, ImageDraw
 
 # Для работы с DICOM (если оригиналы в .dcm)
@@ -45,7 +52,7 @@ def get_image_size_from_file(item_id, base_dir, is_dicom):
                     with Image.open(file_path) as img:
                         return img.size
             except Exception as e:
-                print(f"Ошибка чтения файла {file_path}: {e}")
+                logger.warning(f"Ошибка чтения файла {file_path}: {e}")
         # Если точное совпадение не найдено, можно попробовать поискать файл, начинающийся с ID
         # (актуально для DICOM, где UID длинный)
         if not ext:
@@ -87,7 +94,7 @@ def process_json_to_mask(
         data = json.load(f)
 
     items = data.get('items', [])
-    print(f"Найдено элементов: {len(items)}")
+    logger.info(f"Найдено элементов: {len(items)}")
 
     for i, item in enumerate(items):
         img_id = str(item.get('id', 'unknown'))
@@ -100,7 +107,7 @@ def process_json_to_mask(
             size = get_image_size_from_file(img_id, originals_dir, is_dicom)
 
         if size is None:
-            print(f"⚠️ Предупреждение: Не удалось определить размер для {img_id}. Пропуск.")
+            logger.warning(f"Не удалось определить размер для {img_id}. Пропуск.")
             continue
 
         width, height = size
@@ -124,5 +131,5 @@ def process_json_to_mask(
                 save_path = os.path.join(output_dir, f"{img_id}.png")
             mask_img.save(save_path)
             if i % 10 == 0:
-                print(f"Обработано: {i}/{len(items)} (Размер: {width}x{height})")
-    print("Обработка завершена!")
+                logger.info(f"Обработано: {i}/{len(items)} (Размер: {width}x{height})")
+    logger.info("Обработка завершена!")

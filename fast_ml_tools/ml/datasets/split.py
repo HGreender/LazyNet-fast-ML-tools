@@ -10,6 +10,7 @@ import random
 
 import cv2
 import numpy as np
+from loguru import logger
 
 from fast_ml_tools.ml.datasets.datasets import MultiDirsDatasetFromSamples
 from fast_ml_tools.ml.datasets.pairing import collect_pairs, normalize_mask_suffix
@@ -61,15 +62,15 @@ def create_train_val_datasets_from_multiple_dirs(
     mask_suffixes = normalize_mask_suffix(mask_suffix)
     all_samples, missing_count = collect_pairs(img_dirs, mask_dirs, mask_suffixes)
 
-    print(f"Found {len(all_samples)} valid pairs across all directories. "
-          f"Skipped {missing_count} images due to missing masks.")
+    logger.info(f"Found {len(all_samples)} valid pairs across all directories. "
+                f"Skipped {missing_count} images due to missing masks.")
 
     if len(all_samples) == 0:
         raise ValueError("No valid image-mask pairs found! Check paths and file extensions.")
 
     # Стратификация по маскам (если включена)
     if stratify_by_mask:
-        print(f"Выполняется стратификация с порогом {min_pixels_threshold} пикселей...")
+        logger.info(f"Выполняется стратификация с порогом {min_pixels_threshold} пикселей...")
 
         # Разделяем сэмплы на positive и negative
         positive_samples = []
@@ -84,8 +85,8 @@ def create_train_val_datasets_from_multiple_dirs(
                 else:
                     negative_samples.append((img_path, mask_path))
 
-        print(f"Positive samples (>= {min_pixels_threshold} pixels): {len(positive_samples)}")
-        print(f"Negative samples (< {min_pixels_threshold} pixels): {len(negative_samples)}")
+        logger.info(f"Positive samples (>= {min_pixels_threshold} pixels): {len(positive_samples)}")
+        logger.info(f"Negative samples (< {min_pixels_threshold} pixels): {len(negative_samples)}")
 
         # Перемешиваем отдельно positive и negative
         random.seed(seed)
@@ -109,10 +110,11 @@ def create_train_val_datasets_from_multiple_dirs(
         random.shuffle(train_samples)
         random.shuffle(val_samples)
 
-        print("После стратификации:")
-        print(f"  Train: {len(train_samples)} (positive: {len(train_positive)}, "
-              f"negative: {len(train_negative)})")
-        print(f"  Val: {len(val_samples)} (positive: {len(val_positive)}, negative: {len(val_negative)})")
+        logger.info("После стратификации:")
+        logger.info(f"  Train: {len(train_samples)} (positive: {len(train_positive)}, "
+                    f"negative: {len(train_negative)})")
+        logger.info(f"  Val: {len(val_samples)} (positive: {len(val_positive)}, "
+                    f"negative: {len(val_negative)})")
     else:
         # Обычный случайный split без стратификации
         random.seed(seed)
@@ -122,7 +124,7 @@ def create_train_val_datasets_from_multiple_dirs(
         train_samples = all_samples[:split_idx]
         val_samples = all_samples[split_idx:]
 
-        print(f"Train samples: {len(train_samples)}, Val samples: {len(val_samples)}")
+        logger.info(f"Train samples: {len(train_samples)}, Val samples: {len(val_samples)}")
 
     train_dataset = MultiDirsDatasetFromSamples(
         samples=train_samples,

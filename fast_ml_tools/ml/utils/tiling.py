@@ -1,3 +1,8 @@
+"""Тайлинг для инференса и обучения по тайлам.
+
+Нативный масштаб без ресайза: сетка перекрывающихся тайлов, вырезка
+с дополнением краёв и склейка карт вероятностей (mean/max).
+"""
 import cv2
 import numpy as np
 import torch
@@ -139,8 +144,8 @@ def tiled_predict_probs(
         device=None,
         batch_size: int = 8,
         class_idx: int = 0,
-        mean: list | None = None,
-        std: list | None = None,
+        mean: list[float] | None = None,
+        std: list[float] | None = None,
         pad_value: int = 0,
         stitch_mode: str = "mean"
 ) -> np.ndarray:

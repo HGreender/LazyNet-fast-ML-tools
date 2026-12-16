@@ -1,3 +1,8 @@
+"""Предобработка изображения и постобработка предсказания для инференса.
+
+Единственная точка «numpy-изображение → тензор модели» (с аугментацией)
+и «тензор → бинарная маска» (с опциональным ресайзом к оригиналу).
+"""
 import cv2
 import numpy as np
 import torch
@@ -33,7 +38,7 @@ def preprocess_image_array_for_model(
 def postprocess_prediction(
         output_tensor: torch.Tensor,
         threshold: float = 0.5,
-        original_size: tuple[int, int] = None,
+        original_size: tuple[int, int] | None = None,
         return_probabilities: bool = False
 ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
     probabilities = torch.sigmoid(output_tensor)

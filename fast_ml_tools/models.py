@@ -1,3 +1,8 @@
+"""Лёгкие dataclass-модели ядра (без тяжёлых зависимостей).
+
+EpochsData — поэпохная статистика обучения (лоссы/метрики): используется
+логгером обучения и визуализацией (plot_epochs_data).
+"""
 from dataclasses import dataclass, field
 
 

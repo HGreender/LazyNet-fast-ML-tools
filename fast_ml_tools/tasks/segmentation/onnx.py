@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 
 import torch
+from loguru import logger
 
 from fast_ml_tools.paths import PathArg
 
@@ -22,9 +23,9 @@ class OnnxExportMixin:
     def export_to_onnx(
             self,
             onnx_path: PathArg = './fml_data/models/model.onnx',
-            input_shape: tuple = None,
+            input_shape: tuple[int, ...] | None = None,
             opset_version: int = 17,
-            dynamic_axes: dict = None
+            dynamic_axes: dict | None = None
     ):
         """
         Экспорт модели в ONNX формат.
@@ -76,5 +77,5 @@ class OnnxExportMixin:
             dynamo=False
         )
 
-        print(f"Модель успешно экспортирована в ONNX: {onnx_path}")
+        logger.info(f"Модель успешно экспортирована в ONNX: {onnx_path}")
         return onnx_path

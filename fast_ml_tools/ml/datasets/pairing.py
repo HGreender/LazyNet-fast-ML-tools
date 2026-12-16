@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 
+from loguru import logger
+
 __all__ = [
     "VALID_EXTENSIONS",
     "collect_pairs",
@@ -62,10 +64,10 @@ def collect_pairs(img_dirs: list[str], mask_dirs: list[str],
 
     for img_dir, mask_dir in zip(img_dirs, mask_dirs, strict=False):
         if not os.path.exists(img_dir):
-            print(f"Предупреждение: Папка {img_dir} не существует, пропускаем")
+            logger.warning(f"Папка {img_dir} не существует, пропускаем")
             continue
         if not os.path.exists(mask_dir):
-            print(f"Предупреждение: Папка {mask_dir} не существует, пропускаем")
+            logger.warning(f"Папка {mask_dir} не существует, пропускаем")
             continue
 
         # Получаем список всех изображений в текущей папке

@@ -1,3 +1,9 @@
+"""Фабрики UNet/UNet++ с EfficientNet-B4 для задачи сегментации.
+
+Регистрируются в MODEL_REGISTRY декларативно («module:attr»-ссылки);
+модуль (и segmentation-models-pytorch) импортируется лениво — при первом
+создании модели, а не при импорте пакета.
+"""
 import segmentation_models_pytorch as smp
 
 
@@ -36,7 +42,7 @@ def efficientnetb4_unetpp_base(
     )
 
 
-def efficientnetb4_unet(classes: list = ['target_class'], activation: str | None = None):
+def efficientnetb4_unet(classes: list[str] = ['target_class'], activation: str | None = None):
     """
     Создание UNet с EfficientNet-B4
     decoder_channels: каналы в декодере. Для B4 обычно используют уменьшенные каналы для экономии памяти.
@@ -48,7 +54,7 @@ def efficientnetb4_unet(classes: list = ['target_class'], activation: str | None
     )
 
 
-def efficientnetb4_unet_1_channel(classes: list = ['target_class'], activation: str | None = None):
+def efficientnetb4_unet_1_channel(classes: list[str] = ['target_class'], activation: str | None = None):
     """
     Создание UNet с EfficientNet-B4, одноканальная версия для Gray Scaled
     """
@@ -58,7 +64,7 @@ def efficientnetb4_unet_1_channel(classes: list = ['target_class'], activation: 
         activation=activation,
     )
 
-def efficientnetb4_unetpp(classes: list = ['target_class'], activation: str | None = None):
+def efficientnetb4_unetpp(classes: list[str] = ['target_class'], activation: str | None = None):
     """
     Создание UNet++ с EfficientNet-B4
     decoder_channels: каналы в декодере. Для B4 обычно используют уменьшенные каналы для экономии памяти.
@@ -70,7 +76,7 @@ def efficientnetb4_unetpp(classes: list = ['target_class'], activation: str | No
     )
 
 
-def efficientnetb4_unetpp_1_channel(classes: list = ['target_class'], activation: str | None = None):
+def efficientnetb4_unetpp_1_channel(classes: list[str] = ['target_class'], activation: str | None = None):
     """
     Создание UNet++ с EfficientNet-B4
     decoder_channels: каналы в декодере. Для B4 обычно используют уменьшенные каналы для экономии памяти.

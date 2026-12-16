@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import torch
 from albumentations import Normalize
+from loguru import logger
 
 from fast_ml_tools.ml.augmentations import (
     get_grayscale_imagenet_augmentation,
@@ -71,8 +72,8 @@ def resolve_augmentation(augmentation_fn, model_channels, verbose=False):
     """
     if model_channels == 1 and augmentation_fn is get_imagenet_encoder_augmentation:
         if verbose:
-            print("Модель ожидает 1 канал — автоматически переключаюсь на "
-                  "grayscale-пайплайн аугментаций")
+            logger.info("Модель ожидает 1 канал — автоматически переключаюсь на "
+                        "grayscale-пайплайн аугментаций")
         return get_grayscale_imagenet_augmentation
     return augmentation_fn
 

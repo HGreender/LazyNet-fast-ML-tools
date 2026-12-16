@@ -1,6 +1,13 @@
+"""Метрики сегментации: torchmetrics-обёртки и COCO mAP для бинарных масок.
+
+SegmentationMAP — скалярный mAP вместо словаря COCO-метрик;
+masks_to_coco_detection — конвертация масок в COCO-формат детекции;
+get_segmentation_metrics — фабрика метрик по именам.
+"""
 import cv2
 import numpy as np
 import torch
+from loguru import logger
 from torchmetrics.classification import BinaryAUROC, BinaryJaccardIndex
 from torchmetrics.detection import MeanAveragePrecision
 from torchmetrics.segmentation import DiceScore
@@ -123,7 +130,7 @@ def make_metric_updater(metric):
     return update
 
 
-def get_segmentation_metrics(metric_names: list = None):
+def get_segmentation_metrics(metric_names: list[str] | None = None):
     """
     Возвращает список метрик torchmetrics по именам.
 
@@ -166,7 +173,7 @@ def get_segmentation_metrics(metric_names: list = None):
             # Каждый вызов создает новый экземпляр со своим состоянием
             selected_metrics.append(metrics_map[name]())
         else:
-            print(f"Предупреждение: Метрика '{name}' не найдена. Доступны: {list(metrics_map.keys())}")
+            logger.warning(f"Метрика '{name}' не найдена. Доступны: {list(metrics_map.keys())}")
 
     return selected_metrics
 

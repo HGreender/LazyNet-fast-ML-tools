@@ -1,6 +1,12 @@
+"""Объединение парных масок сегментации в одну.
+
+Утилита предобработки: для каждого изображения находит две маски с разными
+префиксами и объединяет их (логическое ИЛИ для бинарных масок).
+"""
 from pathlib import Path
 
 import numpy as np
+from loguru import logger
 from PIL import Image
 from tqdm import tqdm
 
@@ -28,7 +34,7 @@ def merge_masks(
     mask_files = list(input_path.glob("*.png"))
 
     if not mask_files:
-        print(f"Не найдено PNG файлов в {input_folder}")
+        logger.warning(f"Не найдено PNG файлов в {input_folder}")
         return
 
     # Группируем маски по базовому имени изображения
@@ -75,7 +81,8 @@ def merge_masks(
 
             # Проверяем одинаковые размеры
             if mask1.shape != mask2.shape:
-                print(f"Пропущено {base_name}: разные размеры масок ({mask1.shape} vs {mask2.shape})")
+                logger.warning(
+                    f"Пропущено {base_name}: разные размеры масок ({mask1.shape} vs {mask2.shape})")
                 continue
 
             # Объединяем (логическое ИЛИ для бинарных масок)
@@ -87,11 +94,11 @@ def merge_masks(
             merged_count += 1
 
         except Exception as e:
-            print(f"Ошибка обработки {base_name}: {e}")
+            logger.error(f"Ошибка обработки {base_name}: {e}")
 
-    print(f"Объединено {merged_count} масок в {output_folder}")
+    logger.info(f"Объединено {merged_count} масок в {output_folder}")
     if skipped_no_pair > 0:
-        print(f"Пропущено {skipped_no_pair} изображений (нет пары масок)")
+        logger.info(f"Пропущено {skipped_no_pair} изображений (нет пары масок)")
 
 # # Пример использования
 # BASE_PATH = '/mnt/a100_data/datasets/global_localization_dataset/ФЛГ_РГ_ОГК/'

@@ -1,4 +1,11 @@
+"""Визуализация сегментации: overlay-маски и панели сравнения (matplotlib).
+
+create_overlay_cv2 — цветное наложение маски только на область объекта;
+show_segmentation — панель «оригинал | маска | overlay»;
+show_n_augmentations — сетка аугментаций пары image+mask.
+"""
 import os
+from typing import Any
 
 import cv2
 import matplotlib.pyplot as plt
@@ -93,7 +100,7 @@ def show_segmentation(image_rgb, binary_mask, save_path=None, is_show = True):
 def show_n_augmentations(
         image_path,
         mask_path,
-        augmentation_fn: callable = get_imagenet_encoder_augmentation,
+        augmentation_fn: Any = get_imagenet_encoder_augmentation,
         n_samples=3,
         size = (512, 512),
         aug_size = (512, 512)

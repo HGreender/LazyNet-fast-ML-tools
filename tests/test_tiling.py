@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 
 from fast_ml_tools import SegmentationNet
-from fast_ml_tools.ml.datasets.multi_dirs import (
+from fast_ml_tools.ml.datasets import (
     CropWeightedSampler,
     MultiDirsDataset,
     create_train_val_datasets_from_multiple_dirs,
