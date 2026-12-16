@@ -40,15 +40,15 @@ fast_ml_tools/
 │                      # лоадеры): SegmentationDataModule / ClassificationDataModule [ЯДРО]
 ├── tasks/             # TaskSpec — описание задачи + builder                      [ЯДРО]
 │   ├── base.py
-│   ├── segmentation.py    # тонкая обёртка над SegmentationNet
+│   ├── segmentation/      # SegmentationNet (бывш. LazyNet) + TaskSpec + Optuna
 │   └── classification.py  # ImageFolder + torchvision, лосс через реестр
 ├── api.py             # фасад: train/load/predict/from_config/available/info/register_*
 ├── cli.py             # fast-ml: train/predict/list/info (argparse, ленивый импорт)
 ├── inference.py       # SegmentationPredictor — единый пайплайн инференса         [ЯДРО]
 ├── config.py          # TrainConfig — сериализуемый конфиг запуска                [ЯДРО]
 ├── plugins.py         # discover_plugins() — entry points сторонних пакетов       [ЯДРО]
-├── lazy/              # SegmentationNet (сегментация: Engine + SegmentationDataModule),
-│                      # SegmentationOptuna                                            [ЛЕГАСИ]
+├── lazy/              # ЛЕГАСИ-shim: реэкспорты tasks/segmentation (обратная
+│                      # совместимость импортов fast_ml_tools.lazy.*)
 └── ml/                # datasets, losses, metrics, augmentations, utils, models   [ЛЕГАСИ]
 ```
 

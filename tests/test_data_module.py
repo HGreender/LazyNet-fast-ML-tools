@@ -16,12 +16,13 @@ from fast_ml_tools.data_module import (
     DataModule,
     SegmentationDataModule,
 )
-from fast_ml_tools.lazy.lazy import SegmentationNet, resolve_augmentation
 from fast_ml_tools.ml.augmentations import (
     get_grayscale_imagenet_augmentation,
     get_imagenet_encoder_augmentation,
 )
 from fast_ml_tools.tasks.classification import ClassificationNet
+from fast_ml_tools.tasks.segmentation import SegmentationNet
+from fast_ml_tools.tasks.segmentation.augmentations import resolve_augmentation
 
 # ---------------------------------------------------------------------------
 # Синтетические данные

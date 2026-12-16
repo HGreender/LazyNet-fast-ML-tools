@@ -86,11 +86,11 @@ __all__ = [
 # Тяжёлые классы подгружаются лениво (PEP 562): import fast_ml_tools не тянет
 # torch/cv2/smp — базовая установка остаётся лёгкой.
 _LAZY_ATTRS = {
-    "SegmentationNet": ("fast_ml_tools.lazy.lazy", "SegmentationNet"),
-    "SegmentationOptuna": ("fast_ml_tools.lazy.lazy_optuna", "SegmentationOptuna"),
+    "SegmentationNet": ("fast_ml_tools.tasks.segmentation.net", "SegmentationNet"),
+    "SegmentationOptuna": ("fast_ml_tools.tasks.segmentation.optuna", "SegmentationOptuna"),
     # исторические имена (alias'ы)
-    "LazyNet": ("fast_ml_tools.lazy.lazy", "LazyNet"),
-    "LazyNetOptuna": ("fast_ml_tools.lazy.lazy_optuna", "LazyNetOptuna"),
+    "LazyNet": ("fast_ml_tools.tasks.segmentation.net", "LazyNet"),
+    "LazyNetOptuna": ("fast_ml_tools.tasks.segmentation.optuna", "LazyNetOptuna"),
     "SegmentationPredictor": ("fast_ml_tools.inference", "SegmentationPredictor"),
     "ClassificationNet": ("fast_ml_tools.tasks.classification", "ClassificationNet"),
     "ClassDirsDataset": ("fast_ml_tools.tasks.classification", "ClassDirsDataset"),

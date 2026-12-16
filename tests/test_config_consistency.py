@@ -8,7 +8,7 @@ import inspect
 from dataclasses import MISSING, fields
 
 from fast_ml_tools.config import SegmentationConfig
-from fast_ml_tools.lazy.lazy import SegmentationNet
+from fast_ml_tools.tasks.segmentation import SegmentationNet
 
 
 def _config_defaults() -> dict:

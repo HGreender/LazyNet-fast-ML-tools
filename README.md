@@ -205,12 +205,12 @@ fast_ml_tools/
 ├── protocol.py     # FastModel — единый контракт всех задач (config/save_config/predict)
 ├── engine.py       # Engine — ЕДИНЫЙ генерик-цикл (BatchHandler, callbacks, AMP, Optuna, resume)
 ├── data_module.py  # DataModule — единый контракт загрузки данных (Segmentation/Classification)
-├── tasks/          # TaskSpec + builder'ы (segmentation, classification)
+├── tasks/          # TaskSpec + builder'ы (segmentation: SegmentationNet, classification)
 ├── data/           # detect_data() — автоопределение формата данных по папке
 ├── inference.py    # SegmentationPredictor — единый пайплайн инференса
 ├── config.py       # TrainConfig — сериализуемый конфиг запуска
 ├── plugins.py      # discover_plugins() — entry points сторонних пакетов
-├── lazy/           # SegmentationNet (сегментация: Engine + SegmentationDataModule), SegmentationOptuna
+├── lazy/           # ЛЕГАСИ-shim: реэкспорты tasks/segmentation (обратная совместимость)
 └── ml/             # datasets, losses, metrics, augmentations, utils, models
 ```
 

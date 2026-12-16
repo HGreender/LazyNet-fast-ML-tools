@@ -124,8 +124,7 @@ def _check_import_package() -> str:
 # 2. Публичный API
 # ---------------------------------------------------------------------------
 def _check_public_api() -> None:
-    from fast_ml_tools import (LazyNet, LazyNetOptuna, SegmentationNet,
-                               SegmentationOptuna)
+    from fast_ml_tools import LazyNet, LazyNetOptuna, SegmentationNet, SegmentationOptuna
     assert callable(SegmentationNet) and callable(SegmentationOptuna)
     # исторические alias'ы указывают на те же классы
     assert LazyNet is SegmentationNet

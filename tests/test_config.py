@@ -2,7 +2,7 @@
 import pytest
 
 from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.lazy.lazy import SegmentationNet
+from fast_ml_tools.tasks.segmentation import SegmentationNet
 
 
 @pytest.fixture

@@ -13,8 +13,8 @@ import torch.nn as nn
 
 import fast_ml_tools as fml
 from fast_ml_tools.config import TrainConfig
-from fast_ml_tools.lazy.lazy import SegmentationNet
 from fast_ml_tools.paths import resolve_path, resolve_path_list
+from fast_ml_tools.tasks.segmentation import SegmentationNet
 
 
 class TinySegModel(nn.Module):

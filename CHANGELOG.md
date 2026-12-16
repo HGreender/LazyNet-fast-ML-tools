@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (переезд сегментации из `lazy/` в `tasks/segmentation/`)
+- **`SegmentationNet` переехал в `fast_ml_tools/tasks/segmentation/`** (пакет):
+  `net.py` (сам класс, бывш. `lazy/lazy.py`), `augmentations.py`,
+  `inference.py` (`InferenceMixin`), `onnx.py` (`OnnxExportMixin`),
+  `optuna.py` (`SegmentationOptuna`). `tasks/segmentation.py` стал пакетом:
+  TaskSpec + builder на месте, `SegmentationNet`/`LazyNet` реэкспортируются
+  лениво (PEP 562) — `import fast_ml_tools` по-прежнему не тянет torch.
+- **`fast_ml_tools/lazy/` стал shim-пакетом**: модули — тонкие реэкспорты из
+  `tasks/segmentation`; импорты вида `from fast_ml_tools.lazy.lazy import LazyNet`
+  продолжают работать. Новый код должен использовать
+  `fast_ml_tools.tasks.segmentation` (или корень `fast_ml_tools`).
+
 ### Changed (унификация имён задачи сегментации)
 - **`LazyNet` → `SegmentationNet`**: основное имя класса задачи сегментации —
   `SegmentationNet` (историческое `LazyNet` сохранено как alias — публичный API
