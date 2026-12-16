@@ -28,12 +28,12 @@ def create_train_val_datasets_from_multiple_dirs(
         mask_suffix: str | list[str] = "",
         stratify_by_mask: bool = False,
         min_pixels_threshold: int = 10,
-        tile_size: int = None,
+        tile_size: int | None = None,
         tile_stride: int | float | None = None,
         tile_mode: str = "random",
         crops_per_page: int = 1,
         positive_crop_prob: float = 0.5,
-        crop_seed: int = None
+        crop_seed: int | None = None
 ) -> tuple[MultiDirsDatasetFromSamples, MultiDirsDatasetFromSamples]:
     """
     Создаёт тренировочный и валидационный датасеты из нескольких папок с изображениями и масками.

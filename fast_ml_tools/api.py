@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import fast_ml_tools.tasks.segmentation  # noqa: F401 (регистрация задачи segmentation)
 from fast_ml_tools.data.detectors import register_detector  # noqa: F401 (публичный re-export)
@@ -144,8 +144,8 @@ def train(task: str | None = None,
           model: str | None = None,
           loss: str | None = None,
           config: Any = None,
-          base_dir: PathArg = None,
-          data: PathArg = None,
+          base_dir: PathArg | None = None,
+          data: PathArg | None = None,
           name: str | None = None,
           **overrides: Any):
     """Создаёт готовую к обучению модель: выбрал задачу и модель — передал данные.
@@ -210,11 +210,11 @@ def train(task: str | None = None,
     data_dir = _resolve_data_dir(task, data, base_dir)
     if data_dir is not None:
         from fast_ml_tools.data import detect_data
-        spec = detect_data(data_dir)
+        data_spec = detect_data(data_dir)
         if task is None or task not in TASK_REGISTRY:
-            task = spec.task
+            task = data_spec.task
         # явные аргументы пользователя приоритетнее автоопределения
-        overrides = {**spec.params, **overrides}
+        overrides = {**data_spec.params, **overrides}
 
     task = task or "segmentation"
 
@@ -222,21 +222,21 @@ def train(task: str | None = None,
     # ошибка до обучения, а не непонятный падение на первом forward
     _validate_model_task(model, task)
 
-    spec = TASK_REGISTRY.get(task)
-    if spec.builder is None:
+    task_spec = cast("TaskSpec", TASK_REGISTRY.get(task))
+    if task_spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
     # Валидация имён модели/лосса — ответственность builder'а задачи:
     # для segmentation их выполнит SegmentationNet через реестры.
     # Приоритет: дефолты задачи < config/autodetect < явные overrides
-    kwargs = dict(model=model or spec.default_model,
-                  loss=loss or spec.default_loss)
-    kwargs.update(spec.defaults)
+    kwargs: dict[str, Any] = dict(model=model or task_spec.default_model,
+                                  loss=loss or task_spec.default_loss)
+    kwargs.update(task_spec.defaults)
     kwargs.update(overrides)
     # base_dir передаём только если задан — кастомные builder'ы со строгими
     # сигнатурами не ломаются
     if base_dir is not None:
         kwargs["base_dir"] = base_dir
-    return spec.builder(**kwargs)
+    return task_spec.builder(**kwargs)
 
 
 def _resolve_data_dir(task: str | None,
@@ -273,7 +273,7 @@ def _validate_model_task(model: Any, task: str) -> None:
 def load(task: str = "segmentation",
          weights: PathArg = "./fml_data/models/best_model.pth",
          model: str | None = None,
-         base_dir: PathArg = None,
+         base_dir: PathArg | None = None,
          **overrides: Any):
     """Загружает обученную модель из файла весов для инференса.
 
@@ -285,16 +285,16 @@ def load(task: str = "segmentation",
         base_dir: базовая папка для относительных путей.
         **overrides: параметры инференса (tile_size, mask_suffix и т.д.).
     """
-    spec = TASK_REGISTRY.get(task)
-    if spec.builder is None:
+    task_spec = cast("TaskSpec", TASK_REGISTRY.get(task))
+    if task_spec.builder is None:
         raise RuntimeError(f"У задачи '{task}' не задан builder")
-    kwargs = dict(model=model or spec.default_model,
+    kwargs = dict(model=model or task_spec.default_model,
                   loss=None,
                   model_path=weights,
                   **overrides)
     if base_dir is not None:
         kwargs["base_dir"] = base_dir
-    return spec.builder(**kwargs)
+    return task_spec.builder(**kwargs)
 
 
 # Ключи тренировочных данных, не нужные для инференса (при магическом predict
@@ -327,7 +327,7 @@ def predict(weights: PathArg,
             output_dir: PathArg = "./fml_data/predictions/",
             task: str | None = None,
             model: str | None = None,
-            base_dir: PathArg = None,
+            base_dir: PathArg | None = None,
             predict_kwargs: dict | None = None,
             **overrides: Any):
     """Одна строка от весов до результатов — задача и архитектура восстанавливаются сами.
@@ -352,16 +352,18 @@ def predict(weights: PathArg,
         predict_kwargs: аргументы для ``predict_folder`` (threshold, batch_size и т.д.).
         **overrides: параметры инициализации модели (tile_size и т.д.).
     """
-    weights = resolve_path(weights, base_dir)
-    config_path = weights.parent / "run_config.json"
+    resolved_weights = resolve_path(weights, base_dir)
+    if resolved_weights is None:
+        raise ValueError("predict: путь к весам не задан")
+    config_path = resolved_weights.parent / "run_config.json"
 
     if task is None and config_path.exists():
         # Магия весов: восстанавливаем запуск из run_config.json рядом с весами
         from fast_ml_tools.config import TrainConfig
         cfg = TrainConfig.load(config_path)
-        net = _restore_run(cfg, model_path=weights, **overrides)
+        net = _restore_run(cfg, model_path=resolved_weights, **overrides)
     else:
-        net = load(task=task or "segmentation", weights=weights, model=model,
+        net = load(task=task or "segmentation", weights=resolved_weights, model=model,
                    base_dir=base_dir, **overrides)
 
     # Канон контракта FastModel: predict() — базовый класс делегирует
@@ -436,7 +438,7 @@ def run(data: PathArg,
         loss: str | None = None,
         name: str | None = None,
         test_dir: PathArg | None = None,
-        base_dir: PathArg = None,
+        base_dir: PathArg | None = None,
         fit_kwargs: dict | None = None,
         predict_kwargs: dict | None = None,
         **overrides: Any):

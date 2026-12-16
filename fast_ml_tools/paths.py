@@ -48,4 +48,5 @@ def resolve_path_list(paths: list[PathArg] | None,
     """То же, что :func:`resolve_path`, но для списка путей (папок с данными)."""
     if paths is None:
         return None
-    return [resolve_path(p, base_dir) for p in paths]
+    resolved = [resolve_path(p, base_dir) for p in paths]
+    return [p for p in resolved if p is not None]

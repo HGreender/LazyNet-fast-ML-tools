@@ -37,7 +37,7 @@ class CropWeightedSampler(Sampler):
 
 def create_weighted_sampler(dataset,
                             min_pixels_threshold: int = 10,
-                            positive_weight: float = 5.0) -> WeightedRandomSampler:
+                            positive_weight: float = 5.0) -> Sampler:
     """
     Создаёт WeightedRandomSampler для балансировки классов.
 

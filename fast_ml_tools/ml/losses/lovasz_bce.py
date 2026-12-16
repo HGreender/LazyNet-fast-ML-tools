@@ -37,5 +37,5 @@ class LovaszBCELoss(nn.Module):
         bce = F.binary_cross_entropy_with_logits(
             logits, targets, pos_weight=self.pos_weight
         )
-        lovasz = self.lovasz(logits, targets)
+        lovasz: torch.Tensor = self.lovasz(logits, targets)
         return self.lovasz_weight * lovasz + self.bce_weight * bce

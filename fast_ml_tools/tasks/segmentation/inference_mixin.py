@@ -11,15 +11,25 @@
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from fast_ml_tools.paths import PathArg
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 __all__ = ["InferenceMixin"]
 
 
 class InferenceMixin:
     """Инференс-методы задачи сегментации (подмешиваются в ``SegmentationNet``)."""
+
+    if TYPE_CHECKING:
+        # Контракт миксина: предоставляется классом-владельцем SegmentationNet
+        # (метод FastModel._resolve); объявления — только для type checker'а
+        def _resolve(self, path: PathArg | None) -> Path | None: ...
 
     @property
     def predictor(self):

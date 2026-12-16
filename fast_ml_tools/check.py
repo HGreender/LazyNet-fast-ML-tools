@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
@@ -217,7 +218,7 @@ def _check_bbox() -> str:
     return f"bbox={bbox}"
 
 
-CHECKS: list[tuple[str, callable]] = [
+CHECKS: list[tuple[str, Callable[[], str | None]]] = [
     ("Импорт fast_ml_tools", _check_import_package),
     ("Публичный API: SegmentationNet, SegmentationOptuna (+ alias'ы)", _check_public_api),
     ("Подмодули (preprocessing, visualization, ml.*, logging)", _check_submodules),

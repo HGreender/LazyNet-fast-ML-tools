@@ -38,7 +38,7 @@ def merge_masks(
         return
 
     # Группируем маски по базовому имени изображения
-    image_groups = {}
+    image_groups: dict[str, dict[str, Path]] = {}
 
     for mask_file in mask_files:
         filename = mask_file.stem  # без расширения, например "or1113_mask_20"

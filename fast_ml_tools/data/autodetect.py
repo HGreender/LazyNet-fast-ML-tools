@@ -32,7 +32,7 @@ from fast_ml_tools.paths import PathArg, resolve_path
 __all__ = ["detect_data", "IMAGE_EXTS", "FormatDetector", "register_detector"]
 
 
-def detect_data(root: PathArg, base_dir: PathArg = None) -> DataSpec:
+def detect_data(root: PathArg, base_dir: PathArg | None = None) -> DataSpec:
     """Определяет задачу и параметры данных по структуре папки ``root``.
 
     Returns:
@@ -42,17 +42,17 @@ def detect_data(root: PathArg, base_dir: PathArg = None) -> DataSpec:
         FileNotFoundError: папка не существует.
         ValueError: формат не опознан (с подсказкой поддерживаемых форматов).
     """
-    root = resolve_path(root, base_dir)
-    if root is None or not root.is_dir():
-        raise FileNotFoundError(f"Папка с данными не найдена: {root}")
+    resolved = resolve_path(root, base_dir)
+    if resolved is None or not resolved.is_dir():
+        raise FileNotFoundError(f"Папка с данными не найдена: {resolved}")
 
     for detector in iter_detectors():
-        spec = detector.match(root)
+        spec = detector.match(resolved)
         if spec is not None:
             return spec
 
     raise ValueError(
-        f"Не удалось определить формат данных в '{root}'. Поддерживаются:\n"
+        f"Не удалось определить формат данных в '{resolved}'. Поддерживаются:\n"
         f"  1) ImageFolder:      root/<class_name>/*.jpg  → classification\n"
         f"  2) Папки imgs/+masks/: root/imgs/ + root/masks/ → segmentation\n"
         f"  3) Суффикс масок:    root/img.jpg + root/img_mask.jpg → segmentation\n"

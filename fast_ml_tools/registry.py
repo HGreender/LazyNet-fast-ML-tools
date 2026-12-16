@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import importlib
 import inspect
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 __all__ = [
     "ModelContext",
@@ -79,7 +79,7 @@ def _import_factory(spec: str) -> Callable:
     module_path, attr = spec.split(":", 1)
     module = importlib.import_module(module_path)
     try:
-        return getattr(module, attr)
+        return cast(Callable, getattr(module, attr))
     except AttributeError as e:
         raise AttributeError(
             f"Модуль '{module_path}' не содержит атрибут '{attr}'") from e
@@ -104,6 +104,7 @@ def _call_factory(factory: Callable,
     if isinstance(factory, str):
         factory = _import_factory(factory)
 
+    params: Mapping[str, inspect.Parameter]
     try:
         params = inspect.signature(factory).parameters
     except (ValueError, TypeError):  # builtins/C-объекты без сигнатуры

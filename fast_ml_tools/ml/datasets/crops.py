@@ -28,7 +28,7 @@ def _image_size(path: str) -> tuple[int, int]:
     img = cv2.imread(path)
     if img is None:
         raise FileNotFoundError(f"Could not read image: {path}")
-    return img.shape[:2]
+    return int(img.shape[0]), int(img.shape[1])
 
 
 def build_tile_samples(samples, tile_size, tile_stride):

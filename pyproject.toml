@@ -124,6 +124,20 @@ ignore = [
 python_version = "3.10"
 warn_return_any = true
 
+# Сторонние библиотеки без py.typed/стабов (опциональные extras — не входят
+# в лёгкое ядро): считаем Any. Инженерное решение: не вендорить стабы для
+# библиотек, которые не установлены при базовой установке.
+[[tool.mypy.overrides]]
+module = [
+    "segmentation_models_pytorch.*",
+    "albumentations.*",
+    "torchvision.*",
+    "tqdm",
+    "mlflow.*",
+    "pydicom.*",
+]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]

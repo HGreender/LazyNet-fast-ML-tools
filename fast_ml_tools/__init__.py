@@ -40,6 +40,7 @@ from .registry import (
 )
 from .tasks import TaskSpec
 
+
 # --- Логирование пакета -------------------------------------------------------
 # Все модули библиотеки используют синглтон loguru (from loguru import logger).
 # При импорте пакета ставится единый stderr-хендлер уровня INFO в формате
@@ -48,9 +49,15 @@ from .tasks import TaskSpec
 # хендлеры, которые приложение настроило ДО импорта пакета — настраивайте
 # loguru после `import fast_ml_tools` или перенастраивайте хендлеры сами
 # (например: logger.remove(); logger.add(sys.stderr, level="WARNING")).
+def _stderr_sink(message) -> None:
+    """Sink loguru: пишет сообщение в stderr (резолвится в момент записи —
+    friendly к pytest)."""
+    sys.stderr.write(str(message))
+
+
 logger.remove()
 logger.add(
-    lambda message: sys.stderr.write(message),
+    _stderr_sink,
     level="INFO",
     format="{message}",
 )

@@ -10,6 +10,7 @@ import gc
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 import cv2
 import numpy as np
@@ -143,8 +144,10 @@ class SegmentationPredictor:
             prob_map_raw = probs[:, class_idx, :, :].squeeze().cpu().numpy()
 
         prob_map_resized = cv2.resize(prob_map_raw, original_size, interpolation=cv2.INTER_LINEAR)
-        binary_mask = postprocess_prediction(output, threshold, original_size=original_size,
-                                             return_probabilities=False)
+        # return_probabilities=False → постпроцесс гарантированно возвращает mask
+        binary_mask = cast(np.ndarray, postprocess_prediction(
+            output, threshold, original_size=original_size,
+            return_probabilities=False))
 
         if return_probabilities:
             return binary_mask, prob_map_resized, original_size
@@ -287,6 +290,10 @@ class SegmentationPredictor:
         with torch.no_grad():
             for batch in tqdm(inf_loader, desc="Processing"):
                 if use_tiling:
+                    if self.tile_size is None:
+                        raise ValueError(
+                            "Включён тайловый инференс (use_tiling=True), "
+                            "но tile_size не задан")
                     for item in batch:
                         if not item['valid']:
                             continue
@@ -361,7 +368,7 @@ class SegmentationPredictor:
         дублирование visualize_heatmap_contours / visualize_folder_heatmaps).
         """
         h, w = image_rgb.shape[:2]
-        vis_img = image_rgb.copy()
+        vis_img: np.ndarray = image_rgb.copy()
 
         binary_mask = (prob_map >= min_threshold).astype(np.uint8)
         num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask, connectivity=8)

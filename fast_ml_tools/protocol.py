@@ -27,7 +27,7 @@ class FastModel:
     #: имя задачи в TASK_REGISTRY; переопределяется в наследниках
     task: str = ""
 
-    def __init__(self, base_dir: PathArg = None):
+    def __init__(self, base_dir: PathArg | None = None):
         # Базовая папка для относительных путей; нормализация — внутри библиотеки
         self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
 
@@ -85,10 +85,12 @@ class FastModel:
 
             net2 = fml.from_config("runs/run_config.json", model_path="runs/best.pth")
         """
-        path = self._resolve(path)
-        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        self.config.save(path)
-        return path
+        resolved = self._resolve(path)
+        if resolved is None:
+            raise ValueError("save_config: путь не задан")
+        os.makedirs(os.path.dirname(resolved) or '.', exist_ok=True)
+        self.config.save(resolved)
+        return resolved
 
     def _config_params(self) -> dict[str, Any]:
         """Сериализуемые параметры запуска; реализует наследник."""

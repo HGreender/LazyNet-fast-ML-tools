@@ -100,7 +100,7 @@ class ClassificationTrainer:
             extra_stats_fn=extra_stats,
         )
 
-    def fit(self, epochs: int, save_path: str = './fml_data/models/best_classifier.pth'):
+    def fit(self, epochs: int, save_path: PathArg = './fml_data/models/best_classifier.pth'):
         """Обучение; возвращает best_loss (совместимость со старым API)."""
         result = self._engine.fit(epochs=epochs, save_path=save_path)
         return result["best_loss"]
@@ -163,7 +163,7 @@ class ClassificationNet(FastModel):
         self.num_workers = num_workers
         self.seed = seed
 
-        self.model = None
+        self.model: torch.nn.Module | None = None
         self.trainer = None
         # Данные делегированы ClassificationDataModule; classes могут приходить
         # также из конфига запуска (магический predict без training-данных)
@@ -262,16 +262,18 @@ class ClassificationNet(FastModel):
         if self.trainer is None:
             raise RuntimeError("Невозможно запустить fit(): нет train_dir/модели/лоадера")
         import time
-        save_model_path = resolve_path(save_model_path, self.base_dir)
+        resolved_path = resolve_path(save_model_path, self.base_dir)
+        if resolved_path is None:
+            raise ValueError("fit: путь для сохранения модели не задан")
         _t0 = time.monotonic()
-        best_loss = self.trainer.fit(epochs=self._epochs, save_path=save_model_path)
+        best_loss = self.trainer.fit(epochs=self._epochs, save_path=resolved_path)
         duration_sec = time.monotonic() - _t0
-        self.model_path = save_model_path
+        self.model_path = resolved_path
 
         # Автосохранение конфига запуска рядом с весами (воспроизводимость)
         if auto_save_config:
             try:
-                config_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                config_path = os.path.join(os.path.dirname(resolved_path) or '.',
                                            'run_config.json')
                 # save_model_path уже нормализован относительно base_dir —
                 # пишем напрямую, без повторного resolve (иначе двойная вложенность)
@@ -284,7 +286,7 @@ class ClassificationNet(FastModel):
         if auto_save_metadata:
             try:
                 from fast_ml_tools.run_meta import METADATA_FILENAME, save_run_metadata
-                meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                meta_path = os.path.join(os.path.dirname(resolved_path) or '.',
                                          METADATA_FILENAME)
                 # у классификации нет train_logs — best loss передаём явно
                 save_run_metadata(self, meta_path, duration_sec=duration_sec,
@@ -297,6 +299,8 @@ class ClassificationNet(FastModel):
         import numpy as np
         import torch
 
+        if self.model is None:
+            raise RuntimeError("Модель не инициализирована")
         self.model.eval()
         tf = get_classification_augmentation('valid', self.image_size)
         tensor = tf(image=image_rgb)['image'].unsqueeze(0).to(self.device)
@@ -316,20 +320,25 @@ class ClassificationNet(FastModel):
         import cv2
         from tqdm import tqdm
 
-        input_dir = resolve_path(input_dir, self.base_dir)
-        output_dir = resolve_path(output_dir, self.base_dir)
-        os.makedirs(output_dir, exist_ok=True)
+        resolved_input = resolve_path(input_dir, self.base_dir)
+        resolved_output = resolve_path(output_dir, self.base_dir)
+        if resolved_input is None or resolved_output is None:
+            raise ValueError("predict_folder: папки входа/выхода не заданы")
+        os.makedirs(resolved_output, exist_ok=True)
         files = sorted(
-            os.path.join(input_dir, f) for f in os.listdir(input_dir)
+            os.path.join(resolved_input, f) for f in os.listdir(resolved_input)
             if f.lower().endswith(VALID_EXTENSIONS)
         )
         rows = []
         for path in tqdm(files, desc="Classify"):
             img = cv2.imread(path)
+            if img is None:
+                logger.warning(f"Не удалось прочитать изображение: {path}")
+                continue
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             cls, prob = self.predict_image(img)[0]
             rows.append({"file": os.path.basename(path), "class": cls, "prob": prob})
-        out_csv = os.path.join(output_dir, "predictions.csv")
+        out_csv = os.path.join(resolved_output, "predictions.csv")
         with open(out_csv, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=["file", "class", "prob"])
             writer.writeheader()

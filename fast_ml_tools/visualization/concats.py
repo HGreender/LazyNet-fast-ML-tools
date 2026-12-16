@@ -18,7 +18,7 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
     output_folder.mkdir(parents=True, exist_ok=True)
 
     # Собираем файлы из всех папок, группируем по имени
-    files_by_name = {}
+    files_by_name: dict[str, list[tuple[Path, str]]] = {}
     for folder in input_folders:
         folder_path = Path(folder)
         if not folder_path.exists():
@@ -44,9 +44,9 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
     for filename, file_list in sorted(files_by_name.items()):
         try:
             # Загружаем изображения
-            images = []
+            images: list[Image.Image] = []
             for file_path, _folder_name in file_list:
-                img = Image.open(file_path)
+                img: Image.Image = Image.open(file_path)
                 images.append(img)
 
             if len(images) < 2:
@@ -58,12 +58,12 @@ def merge_concatenations_by_name(input_folders: list[Path], output_folder: Path)
             max_width = max(widths)
 
             # Масштабируем все к одинаковой ширине
-            resized_images = []
+            resized_images: list[Image.Image] = []
             for img in images:
                 if img.width != max_width:
                     ratio = max_width / img.width
                     new_height = int(img.height * ratio)
-                    img_resized = img.resize((max_width, new_height), Image.LANCZOS)
+                    img_resized = img.resize((max_width, new_height), Image.Resampling.LANCZOS)
                 else:
                     img_resized = img
                 resized_images.append(img_resized)

@@ -9,7 +9,9 @@
 - ``inference_mixin.py`` — ``InferenceMixin`` (predict/visualize-делегаты).
 """
 import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -49,12 +51,12 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             self,
             # Дефолты параметров запуска выводятся из SegmentationConfig
             # (единственный источник правды; вручную дефолты не дублируются)
-            model_name: str = _CFG_DEFAULTS["model_name"],
+            model_name: str | None = _CFG_DEFAULTS["model_name"],
             model_path: PathArg = _CFG_DEFAULTS["model_path"],
             model=None,
-            loss_name: str = _CFG_DEFAULTS["loss_name"],
+            loss_name: str | None = _CFG_DEFAULTS["loss_name"],
             loss_class: type[nn.Module] | None = None,
-            augmentation_fn: callable = get_imagenet_encoder_augmentation,
+            augmentation_fn: Callable[..., Any] = get_imagenet_encoder_augmentation,
             image_size: tuple = _CFG_DEFAULTS["image_size"],
             tile_size: int = _CFG_DEFAULTS["tile_size"],
             tile_stride: int | float | None = _CFG_DEFAULTS["tile_stride"],
@@ -108,7 +110,7 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
         self.model_path = resolve_path(model_path, self.base_dir)
         self.mask_suffix = mask_suffix
-        self.model = None
+        self.model: nn.Module | None = None
         self.num_workers = num_workers
 
         # Сохраняем параметры для сериализуемого конфига (save_config/from_config)
@@ -123,14 +125,10 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         self.batch_size = batch_size
         # Папки с данными нормализуются один раз и используются и ниже (создание
         # датасетов), и в self.* (сериализуемый конфиг)
-        train_img_dirs = resolve_path_list(train_img_dirs, self.base_dir)
-        train_mask_dirs = resolve_path_list(train_mask_dirs, self.base_dir)
-        val_img_dirs = resolve_path_list(val_img_dirs, self.base_dir)
-        val_mask_dirs = resolve_path_list(val_mask_dirs, self.base_dir)
-        self.train_img_dirs = train_img_dirs
-        self.train_mask_dirs = train_mask_dirs
-        self.val_img_dirs = val_img_dirs
-        self.val_mask_dirs = val_mask_dirs
+        self.train_img_dirs = resolve_path_list(train_img_dirs, self.base_dir)
+        self.train_mask_dirs = resolve_path_list(train_mask_dirs, self.base_dir)
+        self.val_img_dirs = resolve_path_list(val_img_dirs, self.base_dir)
+        self.val_mask_dirs = resolve_path_list(val_mask_dirs, self.base_dir)
         self.train_ratio = train_ratio
         self.train_val_seed = train_val_seed
 
@@ -188,10 +186,10 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         # 2. Данные: датасеты и лоадеры — делегировано SegmentationDataModule
         # (train/val-сплит, взвешенный сэмплер, тайлинг — вся сборка внутри модуля)
         self.data = SegmentationDataModule(
-            train_img_dirs=train_img_dirs,
-            train_mask_dirs=train_mask_dirs,
-            val_img_dirs=val_img_dirs,
-            val_mask_dirs=val_mask_dirs,
+            train_img_dirs=self.train_img_dirs,
+            train_mask_dirs=self.train_mask_dirs,
+            val_img_dirs=self.val_img_dirs,
+            val_mask_dirs=self.val_mask_dirs,
             mask_suffix=self.mask_suffix,
             train_ratio=train_ratio,
             seed=train_val_seed,
@@ -210,10 +208,10 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         )
 
         # 3. Оптимизатор, Лосс и Трейнер
-        self.optimizer = None
-        self.loss_fn = None
-        self.scheduler = None
-        self.trainer = None
+        self.optimizer: torch.optim.Optimizer | None = None
+        self.loss_fn: nn.Module | None = None
+        self.scheduler: torch.optim.lr_scheduler.ReduceLROnPlateau | None = None
+        self.trainer: Engine | None = None
 
         # Трейнер создаем только если есть модель, данные и лосс
         if self.model is not None and self.train_loader and (loss_name or loss_class):
@@ -279,12 +277,14 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             weight_decay: float,
             lr_patience: int,
             lr_factor: float,
-            loss_name: str,
+            loss_name: str | None,
             loss_class: type[nn.Module] | None,
             early_stopping_threshold: int,
             metric_names: list[str] | None = None
     ):
         """Вспомогательный метод для инициализации оптимизатора, scheduler и trainer"""
+        if self.model is None:
+            raise RuntimeError("Модель не инициализирована. Невозможно создать оптимизатор.")
         self.optimizer = torch.optim.AdamW(
             self.model.parameters(),
             lr=lr,
@@ -336,11 +336,13 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         """Загрузка весов модели"""
         if self.model is None:
             raise RuntimeError("Модель не инициализирована. Укажите model_name или передайте объект model.")
-        path = self._resolve(path)
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"Файл модели не найден: {path}")
+        resolved = self._resolve(path)
+        if resolved is None:
+            raise ValueError("load_weights: путь не задан")
+        if not os.path.exists(resolved):
+            raise FileNotFoundError(f"Файл модели не найден: {resolved}")
 
-        state_dict = safe_torch_load(path, self.device)
+        state_dict = safe_torch_load(resolved, self.device)
         self.model.load_state_dict(state_dict)
         self.model.to(self.device)
     def fit(
@@ -357,35 +359,37 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
                 "Невозможно запустить fit(): не инициализирован Engine. "
                 "Проверьте наличие model, train_img_dirs, train_mask_dirs и loss_name.")
 
-        save_model_path = self._resolve(save_model_path)
-        save_logs_path = self._resolve(save_logs_path)
-        save_checkpoint_path = self._resolve(save_checkpoint_path)
-        load_checkpoint_path = self._resolve(load_checkpoint_path)
+        resolved_model_path = self._resolve(save_model_path)
+        resolved_logs_path = self._resolve(save_logs_path)
+        resolved_checkpoint_path = self._resolve(save_checkpoint_path)
+        resolved_load_path = self._resolve(load_checkpoint_path)
+        if resolved_model_path is None or resolved_logs_path is None:
+            raise ValueError("fit: пути для сохранения модели/логов не заданы")
 
-        os.makedirs(os.path.dirname(save_model_path) or '.', exist_ok=True)
-        os.makedirs(os.path.dirname(save_logs_path) or '.', exist_ok=True)
+        os.makedirs(os.path.dirname(resolved_model_path) or '.', exist_ok=True)
+        os.makedirs(os.path.dirname(resolved_logs_path) or '.', exist_ok=True)
 
         import time
         _t0 = time.monotonic()
         result = self.trainer.fit(
             epochs=self.epochs,
-            save_path=save_model_path,
-            log_path=save_logs_path,
-            save_checkpoint_path=save_checkpoint_path,
-            resume_from=load_checkpoint_path
+            save_path=resolved_model_path,
+            log_path=resolved_logs_path,
+            save_checkpoint_path=resolved_checkpoint_path,
+            resume_from=resolved_load_path
         )
         duration_sec = time.monotonic() - _t0
         self.train_logs = result["train_logs"]
 
-        self.model_path = save_model_path
+        self.model_path = resolved_model_path
 
         # Автосохранение конфига запуска рядом с весами (воспроизводимость):
         # позже fml.from_config("<dir>/run_config.json", model_path=save_model_path)
         if auto_save_config:
             try:
-                config_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                config_path = os.path.join(os.path.dirname(resolved_model_path) or '.',
                                            'run_config.json')
-                # save_model_path уже нормализован относительно base_dir —
+                # путь уже нормализован относительно base_dir —
                 # пишем напрямую, без повторного resolve (иначе двойная вложенность)
                 self.config.save(config_path)
             except Exception as e:
@@ -397,7 +401,7 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         if auto_save_metadata:
             try:
                 from fast_ml_tools.run_meta import METADATA_FILENAME, save_run_metadata
-                meta_path = os.path.join(os.path.dirname(save_model_path) or '.',
+                meta_path = os.path.join(os.path.dirname(resolved_model_path) or '.',
                                          METADATA_FILENAME)
                 save_run_metadata(self, meta_path, duration_sec=duration_sec)
             except Exception as e:
@@ -428,9 +432,11 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
                 "Невозможно запустить fit_with_optuna(): не инициализирован Engine."
             )
 
-        save_dir = self._resolve(save_dir)
+        resolved_save_dir = self._resolve(save_dir)
+        if resolved_save_dir is None:
+            raise ValueError("fit_with_optuna: save_dir не задан")
         # Создаем директорию для trial
-        trial_dir = os.path.join(save_dir, f'trial_{trial.number}')
+        trial_dir = os.path.join(resolved_save_dir, f'trial_{trial.number}')
         os.makedirs(trial_dir, exist_ok=True)
 
         save_model_path = os.path.join(trial_dir, 'best_model.pth')

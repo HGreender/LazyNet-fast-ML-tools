@@ -197,7 +197,7 @@ def tiled_predict_probs(
     model.eval()
     if mean is not None and std is None:
         raise ValueError("std должен быть задан вместе с mean")
-    tile_probs = []
+    tile_probs: list[np.ndarray] = []
     with torch.no_grad():
         for i in range(0, len(tiles), batch_size):
             batch_tiles = tiles[i:i + batch_size]
@@ -206,7 +206,7 @@ def tiled_predict_probs(
                 batch = torch.from_numpy(batch_np[:, None, :, :])
             else:
                 batch = torch.from_numpy(batch_np).permute(0, 3, 1, 2)
-            if mean is not None:
+            if mean is not None and std is not None:
                 if len(mean) != batch.shape[1] or len(std) != batch.shape[1]:
                     raise ValueError(
                         f"mean/std должны быть по числу каналов модели ({batch.shape[1]}), "

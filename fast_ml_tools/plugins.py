@@ -10,6 +10,8 @@ entry point группы ``fast_ml_tools`` в своём pyproject.toml::
 """
 from __future__ import annotations
 
+from typing import Any
+
 from loguru import logger
 
 ENTRY_POINT_GROUP = "fast_ml_tools"
@@ -31,8 +33,9 @@ def discover_plugins() -> list[str]:
     try:
         eps = entry_points(group=ENTRY_POINT_GROUP)
     except TypeError:
-        # совместимость со старым API importlib.metadata
-        eps = entry_points().get(ENTRY_POINT_GROUP, [])
+        # совместимость со старым API importlib.metadata (возвращает dict)
+        legacy_eps: Any = entry_points()
+        eps = legacy_eps.get(ENTRY_POINT_GROUP, [])
 
     for ep in eps:
         try:

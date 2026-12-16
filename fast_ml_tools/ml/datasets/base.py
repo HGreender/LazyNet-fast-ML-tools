@@ -33,7 +33,7 @@ class TiledPairsDataset(Dataset):
     """
 
     def __init__(self, samples: list[tuple[str, str]], augmentation=None,
-                 tile_size: int = None, tile_stride: int | float | None = None,
+                 tile_size: int | None = None, tile_stride: int | float | None = None,
                  tile_mode: str = "random",
                  crops_per_page: int = 1,
                  positive_crop_prob: float = 0.5,

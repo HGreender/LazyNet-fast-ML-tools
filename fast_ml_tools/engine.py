@@ -110,7 +110,7 @@ class ImageBatchHandler(BatchHandler):
         return loss, outputs, targets
 
     def batch_size(self, batch) -> int:
-        return batch[0].size(0)
+        return int(batch[0].size(0))
 
 
 class Callback:

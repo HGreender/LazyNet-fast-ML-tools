@@ -1,7 +1,8 @@
 import gc
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import optuna
 import torch
@@ -20,7 +21,7 @@ class SegmentationOptuna:
             train_img_dirs: list[PathArg],
             train_mask_dirs: list[PathArg],
             mask_suffix: str | list[str] = "_mask",
-            augmentation_fn: callable = get_imagenet_encoder_augmentation,
+            augmentation_fn: Callable[..., Any] = get_imagenet_encoder_augmentation,
             image_size: tuple[int, int] = (512, 512),
             tile_size: int | None = None,
             tile_stride: int | float | None = None,
@@ -62,7 +63,7 @@ class SegmentationOptuna:
 
             # Параметры для Optuna
             study_name: str = "segmentation_seg",
-            direction: str = "minimize",
+            direction: Literal["minimize", "maximize"] = "minimize",
             factory: Any = None
     ):
         # Пути нормализуются здесь: str | Path → Path относительно base_dir
@@ -81,6 +82,8 @@ class SegmentationOptuna:
         self.default_epochs = epochs
         self.n_trials = n_trials
         self.save_dir = resolve_path(save_dir, self.base_dir)
+        if self.save_dir is None:
+            raise ValueError("save_dir не задан")
         self.use_checkpoints = use_checkpoints
         self.train_ratio = train_ratio
         self.train_val_seed = train_val_seed
@@ -110,7 +113,7 @@ class SegmentationOptuna:
         # задач/моделей); по умолчанию используется SegmentationNet
         self.factory = factory or SegmentationNet
         self.storage = f"sqlite:///{os.path.join(self.save_dir, 'study.db')}"
-        self.study = None
+        self.study: optuna.Study | None = None
 
     def _objective(self, trial):
         """Внутренняя функция-объектив"""
@@ -193,33 +196,37 @@ class SegmentationOptuna:
     def run(
             self,
             study_name: str | None = None,
-            direction: str = 'minimize',
+            direction: Literal["minimize", "maximize"] = 'minimize',
             n_warmup_steps: int = 5,
             n_trials: int | None = None,
     ):
         """Запуск оптимизации"""
-        os.makedirs(self.save_dir, exist_ok=True)
+        save_dir = self.save_dir
+        if save_dir is None:
+            raise ValueError("save_dir не задан")
+        os.makedirs(save_dir, exist_ok=True)
 
         final_study_name = study_name or self.study_name
-        self.study = optuna.create_study(
+        study = optuna.create_study(
             study_name=final_study_name,
             storage=self.storage,
             direction=direction,
             pruner=optuna.pruners.MedianPruner(n_warmup_steps=n_warmup_steps),
             load_if_exists=True,
         )
+        self.study = study
 
-        completed = len(self.study.get_trials(states=[optuna.trial.TrialState.COMPLETE]))
+        completed = len(study.get_trials(states=[optuna.trial.TrialState.COMPLETE]))
         logger.info(f"Study '{final_study_name}': {completed} completed trials loaded")
 
-        self.study.optimize(
+        study.optimize(
             self._objective,
             n_trials=n_trials or self.n_trials,
             catch=(ValueError, RuntimeError, torch.cuda.OutOfMemoryError)
         )
 
-        logger.info(f"✅ Оптимизация завершена! Лучший результат: {self.study.best_value:.4f}")
-        return self.study
+        logger.info(f"✅ Оптимизация завершена! Лучший результат: {study.best_value:.4f}")
+        return study
 
     def delete_study(self, study_name: str | None = None):
         """Удалить study из хранилища"""
