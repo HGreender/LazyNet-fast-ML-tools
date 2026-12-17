@@ -88,3 +88,80 @@ def test_engine_seed_sets_randomness():
     torch.manual_seed(42)
     b = torch.randn(4)
     assert torch.equal(a, b)
+
+
+def test_engine_bn_recalibration_eval_mode(tmp_path):
+    """BN-рекалибровка: после fit() eval-режим различает входы и классифицирует.
+
+    Регрессия (баг: BN-модели не предсказывали после обучения). Во время
+    обучения веса меняются, а EMA running stats отстают; eval-режим
+    (predict/валидация) нормализовал устаревшими статистиками и давал
+    одинаковый/случайный вывод для любых входов. Рекалибровка (включена по
+    умолчанию) синхронизирует stats с финальными весами — eval-режим начинает
+    работать. На тривиально разделимых данных (нули vs единицы) проверяем,
+    что eval-выходы различаются и классифицируются верно.
+    """
+    from torch.utils.data import DataLoader, TensorDataset
+
+    g = torch.Generator().manual_seed(0)
+    n = 8
+    zeros = torch.zeros(n, 1, 8, 8) + 1e-3 * torch.randn(n, 1, 8, 8, generator=g)
+    ones = torch.ones(n, 1, 8, 8) + 1e-3 * torch.randn(n, 1, 8, 8, generator=g)
+    x = torch.cat([zeros, ones], 0)
+    y = torch.tensor([0] * n + [1] * n)
+    ds = TensorDataset(x, y)
+    loader = DataLoader(ds, batch_size=4, shuffle=True)
+
+    model = torch.nn.Sequential(
+        torch.nn.Conv2d(1, 8, 3, padding=1),
+        torch.nn.BatchNorm2d(8),
+        torch.nn.ReLU(),
+        torch.nn.Flatten(),
+        torch.nn.Linear(8 * 64, 2),
+    )
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-2)
+    engine = Engine(model=model, train_loader=loader, val_loader=loader,
+                    optimizer=opt, loss_fn=torch.nn.CrossEntropyLoss(),
+                    device="cpu", verbose=False)
+    engine.fit(epochs=15, save_path=str(tmp_path / "best.pth"))
+
+    model.eval()
+    with torch.no_grad():
+        out_zero = model(torch.zeros(1, 1, 8, 8))
+        out_one = model(torch.ones(1, 1, 8, 8))
+    # Ключевое: eval-режим не коллапсировал — выходы для разных входов различаются
+    assert not torch.allclose(out_zero, out_one), \
+        "eval-режим даёт одинаковый вывод для разных входов (BN не рекалиброван)"
+    # И классифицирует верно
+    assert int(out_zero.argmax()) == 0
+    assert int(out_one.argmax()) == 1
+
+
+def test_engine_recalibrate_bn_unit(tmp_path):
+    """_recalibrate_bn: False без BN; True + изменение running stats при наличии BN."""
+    from torch.utils.data import DataLoader, TensorDataset
+
+    x = torch.randn(8, 1, 8, 8)
+    y = torch.tensor([0, 1, 0, 1, 0, 1, 0, 1])
+    loader = DataLoader(TensorDataset(x, y), batch_size=4)
+    opt_loss = torch.nn.CrossEntropyLoss()
+
+    # Без BN -> False, ничего не меняем
+    no_bn = torch.nn.Conv2d(1, 4, 3, padding=1)
+    eng_nobn = Engine(model=no_bn, train_loader=loader, val_loader=loader,
+                      optimizer=torch.optim.AdamW(no_bn.parameters(), lr=1e-3),
+                      loss_fn=opt_loss, device="cpu", verbose=False)
+    assert eng_nobn._recalibrate_bn() is False
+
+    # С BN -> True, running stats меняются в сторону статистик данных
+    with_bn = torch.nn.Sequential(torch.nn.Conv2d(1, 4, 3, padding=1),
+                                  torch.nn.BatchNorm2d(4), torch.nn.ReLU(),
+                                  torch.nn.Flatten(), torch.nn.Linear(4 * 64, 2))
+    eng_bn = Engine(model=with_bn, train_loader=loader, val_loader=loader,
+                    optimizer=torch.optim.AdamW(with_bn.parameters(), lr=1e-3),
+                    loss_fn=opt_loss, device="cpu", verbose=False)
+    bn = next(m for m in with_bn.modules()
+              if isinstance(m, torch.nn.modules.batchnorm._BatchNorm))
+    before = bn.running_var.clone()
+    assert eng_bn._recalibrate_bn() is True
+    assert not torch.equal(before, bn.running_var)

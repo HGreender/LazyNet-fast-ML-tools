@@ -190,8 +190,12 @@ class SegmentationOptuna:
                 del net
 
             gc.collect()
-            torch.cuda.empty_cache()
-            torch.cuda.synchronize()
+            # Освобождение кэша/синхронизация осмысленны только на CUDA;
+            # на CPU-only машине эти вызовы иначе падают с RuntimeError
+            # ("Found no NVIDIA driver"), валяя весь trial
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize()
 
     def run(
             self,

@@ -183,7 +183,8 @@ class Engine:
                  extra_stats_fn: Callable[[torch.Tensor, torch.Tensor], dict] | None = None,
                  batch_handler: BatchHandler | None = None,
                  callbacks: list[Callback] | None = None,
-                 gradient_accumulation_steps: int = 1):
+                 gradient_accumulation_steps: int = 1,
+                 recalibrate_bn: bool = True):
         import torch  # лениво: engine не тянет torch на этапе импорта модуля
 
         self.model = model.to(device)
@@ -223,6 +224,11 @@ class Engine:
         # AMP осмыслен только на CUDA; на CPU флаг безопасно игнорируется
         self.amp = bool(amp) and torch.cuda.is_available()
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.amp)
+
+        # BN-рекалибровка после обучения: синхронизирует running stats с
+        # финальными весами (иначе eval-режим у BN-моделей даёт случайный
+        # предикт — EMA stats отстают от меняющихся весов)
+        self.recalibrate_bn = recalibrate_bn
 
         if seed is not None:
             self._set_seed(seed)
@@ -346,6 +352,50 @@ class Engine:
         if dir_name:
             os.makedirs(dir_name, exist_ok=True)
         torch.save(self.model.state_dict(), path)
+
+    def _recalibrate_bn(self):
+        """Синхронизация BatchNorm running stats с финальными весами.
+
+        Во время обучения веса меняются, а EMA running stats отстают от них
+        (особенно при малом momentum, напр. 0.01 у torchvision-моделей). Из-за
+        этого eval-режим (``predict``/валидация) нормализует активации устаревшими
+        статистиками и даёт почти случайный вывод, тогда как train-режим (batch
+        stats) работает корректно. Прогон train-данных в train-режиме без
+        градиентов обновляет stats под текущие веса. Для моделей без BN — no-op.
+        """
+        import math
+
+        import torch
+
+        if self.train_loader is None:
+            return False
+        bn_layers = [m for m in self.model.modules()
+                     if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+        if not bn_layers:
+            return False
+        moms = [m.momentum for m in bn_layers if m.momentum is not None]
+        if moms:
+            # EMA-остаток (1-mom)^steps < 0.001 по самому медленному momentum
+            steps = math.ceil(math.log(0.001) / math.log(1.0 - min(moms)))
+            steps = max(10, min(steps, 1000))
+        else:
+            steps = 5  # кумулятивный momentum — несколько проходов достаточно
+        if self.verbose:
+            logger.info(f"BN-рекалибровка: {steps} batch-обновлений")
+        was_training = self.model.training
+        self.model.train()
+        with torch.no_grad():
+            done = 0
+            while done < steps:
+                for batch in self.train_loader:
+                    # forward через batch_handler (лосс не нужен, но интерфейс
+                    # един — переносит батч на устройство и считает forward)
+                    self._process_batch(batch, training=True)
+                    done += 1
+                    if done >= steps:
+                        break
+        self.model.train(was_training)
+        return True
 
     def save_checkpoint(self, path, extra_state=None):
         """Сохранение полного состояния тренировки (resume)."""
@@ -495,6 +545,17 @@ class Engine:
 
         for cb in self.callbacks:
             cb.on_train_end(self)
+
+        # BN-рекалибровка: синхронизирует running stats с финальными весами.
+        # Без неё eval-режим (predict/валидация) у BN-моделей даёт случайный
+        # вывод. Пересохраняем модель только если BN реально рекалиброван и
+        # обучение шло: «best», сохранённый в ходе обучения, мог быть ранней
+        # эпохой со старыми BN-статами (val_loss у BN-моделей до рекалибровки
+        # недостоверен и не «улучшается»). Для моделей без BN пересейв не
+        # делается — сохраняется корректная семантика выбора лучшей эпохи.
+        if self.recalibrate_bn and self.best_loss < float("inf"):
+            if self._recalibrate_bn() and save_path:
+                self.save_best_model(save_path)
 
         if self.verbose:
             logger.info(f"Training finished. Best Val Loss: {self.best_loss:.4f}")
