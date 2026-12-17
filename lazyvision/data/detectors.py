@@ -112,10 +112,13 @@ class MaskDirsDetector(FormatDetector):
         img_sub = next((d for d in subdirs if d.name.lower() in IMG_DIR_NAMES), None)
         mask_sub = next((d for d in subdirs if d.name.lower() in MASK_DIR_NAMES), None)
         if img_sub is not None and mask_sub is not None and images_in(img_sub):
+            # маски в подпапке могут иметь суффикс (img_1_mask.png) —
+            # определяем его, иначе collect_pairs не найдёт ни одной пары
+            suffix = detect_mask_suffix({p.stem for p in images_in(img_sub)}, mask_sub) or ""
             return DataSpec(task="segmentation", format="img_mask_dirs",
                             params={"train_img_dirs": [img_sub],
                                     "train_mask_dirs": [mask_sub],
-                                    "mask_suffix": ""})
+                                    "mask_suffix": suffix})
         return None
 
 
@@ -142,10 +145,13 @@ class MaskSubdirDetector(FormatDetector):
         mask_sub = next((p for p in root.iterdir()
                          if p.is_dir() and p.name.lower() in MASK_DIR_NAMES), None)
         if mask_sub is not None and images_in(mask_sub):
+            # маски в подпапке могут иметь суффикс (img_1_mask.png) —
+            # определяем его, иначе collect_pairs не найдёт ни одной пары
+            suffix = detect_mask_suffix({p.stem for p in images_in(root)}, mask_sub) or ""
             return DataSpec(task="segmentation", format="img_mask_dir",
                             params={"train_img_dirs": [root],
                                     "train_mask_dirs": [mask_sub],
-                                    "mask_suffix": ""})
+                                    "mask_suffix": suffix})
         return None
 
 

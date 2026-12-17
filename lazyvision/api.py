@@ -201,20 +201,25 @@ def train(task: str | None = None,
             params["image_size"] = tuple(params["image_size"])
         overrides = {**params, **overrides}
 
-    # Run: имя запуска собирает артефакты в runs/<name>/ (веса, run_config.json,
-    # логи) — явный base_dir приоритетнее
-    if name is not None and base_dir is None:
-        base_dir = os.path.join("runs", name)
-
-    # «Кинул папку»: task или data — путь к существующей папке с данными
+    # «Кинул папку»: task или data — путь к существующей папке с данными.
+    # Резолвим ДО вывода name → base_dir: относительный путь к данным не
+    # должен уезжать в производный runs/<name>/ (README-пример lv.run("data/", name=...))
     data_dir = _resolve_data_dir(task, data, base_dir)
     if data_dir is not None:
+        # Абсолютизируем: пути из data_spec.params (train_img_dirs и т.п.)
+        # не должны зависеть от производного base_dir=runs/<name>
+        data_dir = Path(os.fspath(data_dir)).resolve()
         from lazyvision.data import detect_data
         data_spec = detect_data(data_dir)
         if task is None or task not in TASK_REGISTRY:
             task = data_spec.task
         # явные аргументы пользователя приоритетнее автоопределения
         overrides = {**data_spec.params, **overrides}
+
+    # Run: имя запуска собирает артефакты в runs/<name>/ (веса, run_config.json,
+    # логи) — явный base_dir приоритетнее
+    if name is not None and base_dir is None:
+        base_dir = os.path.join("runs", name)
 
     task = task or "segmentation"
 
@@ -487,6 +492,9 @@ def run(data: PathArg,
         if meta_path.exists():
             result.metadata_path = str(meta_path)
     if test_dir is not None:
-        result.predictions = net.predict(test_dir, **(predict_kwargs or {}))
+        # Абсолютизируем относительно cwd до predict: у net.base_dir уже
+        # runs/<name>, и относительный test_dir иначе уехал бы в runs/<name>/<test_dir>
+        resolved_test = Path(os.fspath(test_dir)).resolve()
+        result.predictions = net.predict(resolved_test, **(predict_kwargs or {}))
         result.has_predictions = True
     return result

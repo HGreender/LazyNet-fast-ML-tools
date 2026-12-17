@@ -45,7 +45,9 @@ def _cmd_train(args) -> int:
     if image_size is not None:
         kwargs["image_size"] = image_size
 
-    net = lv.train(args.data, **kwargs)
+    # data — именованным: первый позиционный параметр train() — task,
+    # и позиционная передача + kwargs["task"] давали TypeError
+    net = lv.train(data=args.data, **kwargs)
     net.fit()
     print(f"Готово. Веса: {getattr(net, 'model_path', '(сохранены)')}")
     return 0

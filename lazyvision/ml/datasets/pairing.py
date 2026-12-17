@@ -35,12 +35,18 @@ def find_mask_file(mask_dir: str, base_name: str, mask_suffixes: list[str]) -> s
     """
     Ищет файл маски в директории по базовому имени и списку суффиксов.
     Возвращает путь к первой найденной маске или None.
+
+    Расширение перебирается: ``.png`` — первым (историческое поведение),
+    затем остальные из ``VALID_EXTENSIONS`` (маски .jpg/.bmp/.tif тоже
+    валидны — cv2.imread читает их наравне с png).
     """
+    exts = (".png", *(e for e in VALID_EXTENSIONS if e != ".png"))
     for suffix in mask_suffixes:
-        mask_name = f"{base_name}{suffix}.png"
-        mask_path = os.path.join(mask_dir, mask_name)
-        if os.path.exists(mask_path):
-            return mask_path
+        for ext in exts:
+            mask_name = f"{base_name}{suffix}{ext}"
+            mask_path = os.path.join(mask_dir, mask_name)
+            if os.path.exists(mask_path):
+                return mask_path
     return None
 
 
