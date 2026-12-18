@@ -30,7 +30,7 @@ jupyter lab      # или: jupyter notebook
 | #  | Ноутбук | О чём |
 |----|---------|-------|
 | 00 | [00_quickstart.ipynb](00_quickstart.ipynb) | Быстрый старт: реестры, `available()`/`info()`, минимальный цикл «папки → результат», магический `predict()`, CLI `lazyvision` |
-| 01 | [01_segmentation.ipynb](01_segmentation.ipynb) | Полный цикл сегментации: обучение, логи, инференс (одиночное/image/папка), визуализация контуров активаций, обучение и инференс с тайлингом, чекпоинты |
+| 01 | [01_segmentation.ipynb](01_segmentation.ipynb) | Полный цикл сегментации: обучение, логи, инференс (одиночное/image/папка), визуализация контуров активаций, обучение и инференс с тайлингом, чекпоинты, COCO: обучение по JSON-аннотациям |
 | 02 | [02_classification.ipynb](02_classification.ipynb) | Классификация: данные ImageFolder, обучение, `predict_image` / `predict_folder` → CSV |
 | 03 | [03_reproducibility.ipynb](03_reproducibility.ipynb) | Воспроизводимость: `TrainConfig`, `save_config`, `from_config`, `fit(auto_save_config=True)` |
 | 04 | [04_extending.ipynb](04_extending.ipynb) | Расширение: свои модели/лоссы/задачи через `@lv.register_*`, декларативная `factory=`-регистрация, `ModelContext`, плагины (entry points) |
