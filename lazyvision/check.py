@@ -218,6 +218,35 @@ def _check_bbox() -> str:
     return f"bbox={bbox}"
 
 
+# ---------------------------------------------------------------------------
+# 11. COCO: JSON-аннотации → бинарные маски
+# ---------------------------------------------------------------------------
+def _check_coco() -> str:
+    import json
+    import tempfile
+
+    import cv2
+    import numpy as np
+
+    from lazyvision.ml.datasets.coco import coco_to_mask_pairs
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        cv2.imwrite(str(root / "im.png"), np.zeros((16, 16, 3), dtype=np.uint8))
+        ann = {
+            "images": [{"id": 1, "file_name": "im.png", "width": 16, "height": 16}],
+            "annotations": [{"id": 1, "image_id": 1, "category_id": 7,
+                             "segmentation": [[4, 4, 12, 4, 12, 12, 4, 12]]}],
+            "categories": [{"id": 7, "name": "obj"}],
+        }
+        (root / "ann.json").write_text(json.dumps(ann), encoding="utf-8")
+        samples, stats = coco_to_mask_pairs(root / "ann.json", image_dir=root,
+                                            output_dir=root / "masks")
+        assert stats["rendered"] == 1, f"rendered={stats['rendered']}"
+        mask = cv2.imread(samples[0][1], cv2.IMREAD_GRAYSCALE)
+        assert mask is not None and int((mask > 127).sum()) > 0, "пустая маска"
+    return "полигон → маска 16x16"
+
+
 CHECKS: list[tuple[str, Callable[[], str | None]]] = [
     ("Импорт lazyvision", _check_import_package),
     ("Публичный API: SegmentationNet, SegmentationOptuna (+ alias'ы)", _check_public_api),
@@ -229,6 +258,7 @@ CHECKS: list[tuple[str, Callable[[], str | None]]] = [
     ("Аугментация: применение к тестовой паре image+mask", _check_augmentations),
     ("Forward-прогон efficientnetb4_unet на CPU", _check_forward),
     ("preprocessing.get_mask_bbox", _check_bbox),
+    ("COCO: JSON-аннотации → бинарные маски", _check_coco),
 ]
 
 

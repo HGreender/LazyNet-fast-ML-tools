@@ -11,7 +11,9 @@
 * ``root/<class_name>/*.jpg``            → classification (ImageFolder);
 * ``root/imgs/ + root/masks/``           → segmentation (пары по имени);
 * ``root/*.jpg + root/masks/*.png``      → segmentation (маски в подпапке);
-* ``root/*.jpg + root/*_mask.jpg``       → segmentation (суффикс масок).
+* ``root/*.jpg + root/*_mask.jpg``       → segmentation (суффикс масок);
+* ``root/annotations.json + images/``    → segmentation (COCO: JSON с
+  images/annotations/categories рендерится в бинарные маски).
 
 Явные аргументы ``lv.train(train_img_dirs=..., ...)`` переопределяют
 автоопределение; не удалось определить — понятная ошибка со списком
@@ -56,6 +58,8 @@ def detect_data(root: PathArg, base_dir: PathArg | None = None) -> DataSpec:
         f"  1) ImageFolder:      root/<class_name>/*.jpg  → classification\n"
         f"  2) Папки imgs/+masks/: root/imgs/ + root/masks/ → segmentation\n"
         f"  3) Суффикс масок:    root/img.jpg + root/img_mask.jpg → segmentation\n"
+        f"  4) COCO:             root/annotations.json (images+annotations) + root/images/ "
+        f"→ segmentation\n"
         f"Укажите задачу и папки явно: lv.train(task=..., train_img_dirs=..., "
-        f"train_mask_dirs=...)"
+        f"train_mask_dirs=...) либо coco_ann_file=..."
     )

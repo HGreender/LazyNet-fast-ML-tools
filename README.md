@@ -44,6 +44,7 @@ import lazyvision as lv
 #   root/<class>/*.jpg          → classification (ImageFolder)
 #   root/imgs/ + root/masks/    → segmentation
 #   root/img.jpg + img_mask.jpg → segmentation (суффикс масок)
+#   root/annotations.json + root/images/ → segmentation (COCO)
 net = lv.train("data/")
 net.fit()
 ```
@@ -86,6 +87,32 @@ net.fit()                       # -> ./fml_data/models/best_model.pth (+ run_con
 # который fit() кладёт рядом с весами — task/model указывать не нужно:
 lv.predict("best_model.pth", "new_images/", "out/")
 ```
+
+### COCO-аннотации
+
+Формат COCO (экспорт Roboflow/CVAT/аннотационных инструментов) определяется
+автоматически или задаётся явно — полигоны и RLE рендерятся в бинарные маски,
+дальше запуск идентичен парам img/mask:
+
+```python
+#   data/
+#   ├── _annotations.coco.json    # images + annotations + categories
+#   └── images/*.jpg
+
+net = lv.train(task="segmentation", model="efficientnetb4_unet",
+               coco_ann_file="data/_annotations.coco.json")
+net.fit()
+
+# категории, попадающие в маску — имена или id (по умолчанию — все):
+net = lv.train(task="segmentation", coco_ann_file="data/ann.json",
+               coco_categories=["dot", 2])
+
+# отрендеренные маски: data/coco_masks/<stem>_mask.png (coco_masks_dir=... — своё место);
+# lv.run("data/") тоже сработает — COCO опознаётся автоматически
+```
+
+Аннотации-bbox-блоки без пиксельной сегментации пропускаются со счётчиком;
+для декодирования RLE используется `pycocotools` (входит в `[seg]`).
 
 ### Классификация
 

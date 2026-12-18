@@ -4,21 +4,23 @@
 декоратором :func:`register_detector` с приоритетом. ``detect_data()``
 перебирает детекторы по возрастанию priority и берёт первое совпадение.
 
-Новые форматы (COCO, YOLO-текст, pose-JSON, датасет с meta.json) добавляются
-плагином — без правки ядра::
+Встроенные форматы: ImageFolder, папки imgs/+masks/, маски суффиксом и
+COCO (JSON-аннотации + папка изображений). Новые форматы (YOLO-текст,
+pose-JSON, датасет с meta.json) добавляются плагином — без правки ядра::
 
     from lazyvision.data import FormatDetector, register_detector, DataSpec
 
-    @register_detector(priority=15)
-    class CocoDetector(FormatDetector):
+    @register_detector(priority=50)
+    class YoloDetector(FormatDetector):
         def match(self, root):
-            if (root / "annotations.json").exists():
-                return DataSpec(task="detection", format="coco",
-                                params={"ann_file": root / "annotations.json"})
+            if list(root.glob("*.txt")):
+                return DataSpec(task="detection", format="yolo",
+                                params={"data_dir": root})
             return None
 """
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -120,6 +122,61 @@ class MaskDirsDetector(FormatDetector):
                                     "train_mask_dirs": [mask_sub],
                                     "mask_suffix": suffix})
         return None
+
+
+@register_detector(priority=15)
+class CocoDetector(FormatDetector):
+    """COCO JSON (images/annotations/categories) + папка изображений → segmentation.
+
+    Опознаёт экспорты Roboflow/CVAT/аннотационных инструментов:
+    ``_annotations.coco.json``, ``annotations.json``, ``instances_default.json``,
+    ``*.coco.json``. Изображения — в подпапке images/imgs/img или в корне.
+    Приоритет после MaskDirsDetector (10): папки с явными imgs/+masks/ важнее
+    случайного JSON; до ImageFolderDetector (20) — иначе ``images/ + valid/``
+    от Roboflow опозналась бы как «классификация».
+    """
+
+    _KNOWN_JSON_NAMES = ("annotations.json", "instances_default.json",
+                         "_annotations.coco.json")
+
+    def match(self, root: Path) -> DataSpec | None:
+        ann_file = self._find_ann_file(root)
+        if ann_file is None:
+            return None
+        image_dir = self._find_image_dir(root)
+        if image_dir is None:
+            return None
+        return DataSpec(task="segmentation", format="coco",
+                        params={"coco_ann_file": ann_file,
+                                "coco_image_dir": image_dir})
+
+    def _find_ann_file(self, root: Path) -> Path | None:
+        """COCO JSON в корне: сначала известные имена, затем любые *.json с ключами."""
+        for name in self._KNOWN_JSON_NAMES:
+            candidate = root / name
+            if candidate.is_file() and _is_coco_json(candidate):
+                return candidate
+        for candidate in sorted(root.glob("*.json")):
+            if _is_coco_json(candidate):
+                return candidate
+        return None
+
+    @staticmethod
+    def _find_image_dir(root: Path) -> Path | None:
+        for d in sorted(p for p in root.iterdir() if p.is_dir()):
+            if d.name.lower() in IMG_DIR_NAMES and images_in(d):
+                return d
+        return root if images_in(root) else None
+
+
+def _is_coco_json(path: Path) -> bool:
+    """JSON-объект с ключами images и annotations — COCO-разметка."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(data, dict) and "images" in data and "annotations" in data
 
 
 @register_detector(priority=20)

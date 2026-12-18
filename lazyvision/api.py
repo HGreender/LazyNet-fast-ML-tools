@@ -303,9 +303,12 @@ def load(task: str = "segmentation",
 
 
 # Ключи тренировочных данных, не нужные для инференса (при магическом predict
-# папки с данными не требуются — число классов берётся из конфига)
+# папки с данными не требуются — число классов берётся из конфига; COCO-
+# аннотации при инференсе тоже не нужны и могут отсутствовать на диске)
 _TRAIN_DATA_KEYS = ("train_img_dirs", "train_mask_dirs", "val_img_dirs",
-                    "val_mask_dirs", "train_dir", "val_dir")
+                    "val_mask_dirs", "train_dir", "val_dir",
+                    "coco_ann_file", "coco_image_dir", "coco_categories",
+                    "coco_masks_dir")
 
 
 def _restore_run(cfg, model_path: PathArg | None = None, **overrides):

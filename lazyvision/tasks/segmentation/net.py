@@ -70,6 +70,10 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
             val_img_dirs: list[PathArg] = _CFG_DEFAULTS["val_img_dirs"],
             val_mask_dirs: list[PathArg] = _CFG_DEFAULTS["val_mask_dirs"],
             mask_suffix: str | list[str] = _CFG_DEFAULTS["mask_suffix"],
+            coco_ann_file: PathArg | None = _CFG_DEFAULTS["coco_ann_file"],
+            coco_image_dir: PathArg | None = _CFG_DEFAULTS["coco_image_dir"],
+            coco_categories: list[str | int] | None = _CFG_DEFAULTS["coco_categories"],
+            coco_masks_dir: PathArg | None = _CFG_DEFAULTS["coco_masks_dir"],
             train_ratio: float = _CFG_DEFAULTS["train_ratio"],
             train_val_seed: int = _CFG_DEFAULTS["train_val_seed"],
             early_stopping_threshold=_CFG_DEFAULTS["early_stopping_threshold"],
@@ -100,6 +104,13 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         поэтому пользователь может писать::
 
             net = lv.train(base_dir="./runs", train_img_dirs=["imgs"], ...)
+
+        Данные можно задать и COCO-аннотациями — JSON рендерится в бинарные
+        маски, после чего запуск идентичен парам img/mask::
+
+            net = lv.train(task="segmentation", model="efficientnetb4_unet",
+                           coco_ann_file="data/_annotations.coco.json",
+                           coco_categories=["dot"])   # имена или id категорий
         '''
         # classes: дефолт — из SegmentationConfig, с копированием
         # (мутабельный дефолт не должен разделяться между экземплярами)
@@ -108,6 +119,22 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
         self.verbose = verbose
         # Базовая папка для относительных путей; нормализация — внутри библиотеки
         self.base_dir = Path(os.fspath(base_dir)) if base_dir is not None else None
+
+        # COCO: JSON-аннотации → бинарные маски; после конвертации запуск
+        # работает как обычные пары img/mask (папки + суффикс "_mask")
+        self.coco_ann_file = resolve_path(coco_ann_file, self.base_dir)
+        self.coco_image_dir = resolve_path(coco_image_dir, self.base_dir)
+        self.coco_categories = list(coco_categories) if coco_categories is not None else None
+        self.coco_masks_dir = resolve_path(coco_masks_dir, self.base_dir)
+        if self.coco_ann_file is not None:
+            if train_img_dirs or train_mask_dirs:
+                raise ValueError(
+                    "coco_ann_file несовместим с train_img_dirs/train_mask_dirs: "
+                    "при COCO обучающие пары строятся из аннотаций")
+            coco_img_dirs, coco_mask_dirs, mask_suffix = self._convert_coco(self.coco_ann_file)
+            train_img_dirs = coco_img_dirs
+            train_mask_dirs = coco_mask_dirs
+
         self.model_path = resolve_path(model_path, self.base_dir)
         self.mask_suffix = mask_suffix
         self.model: nn.Module | None = None
@@ -251,6 +278,27 @@ class SegmentationNet(OnnxExportMixin, InferenceMixin, FastModel):
                 f"Допустимые поля: {sorted(_CONFIG_FIELDS)}")
         params.update(overrides)
         return cls(**params)
+
+    def _convert_coco(self, ann_file: PathArg) -> tuple[list[PathArg], list[PathArg], str]:
+        """Рендерит COCO-аннотации в бинарные маски (ленивый импорт конвертера).
+
+        Returns:
+            (папки_изображений, папка_масок, суффикс_масок) — данные для
+            обычного img/mask-пайплайна (DataModule, collect_pairs и т.д.).
+        """
+        from lazyvision.ml.datasets.coco import MASK_SUFFIX, coco_to_mask_pairs
+
+        _, stats = coco_to_mask_pairs(
+            ann_file,
+            image_dir=self.coco_image_dir,
+            output_dir=self.coco_masks_dir,
+            categories=self.coco_categories,
+        )
+        img_dirs: list[PathArg] = [Path(p) for p in stats["image_dirs"]]
+        mask_dirs: list[PathArg] = [Path(stats["masks_dir"])]
+        logger.info(f"COCO: обучение по {len(img_dirs)} папке(ам) изображений, "
+                    f"маски в {stats['masks_dir']}")
+        return img_dirs, mask_dirs, MASK_SUFFIX
 
     # -- доступ к данным: делегировано SegmentationDataModule (self.data) --
     # атрибуты сохранены для обратной совместимости (тесты, внешний код)

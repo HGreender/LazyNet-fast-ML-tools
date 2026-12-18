@@ -135,6 +135,7 @@ module = [
     "tqdm",
     "mlflow.*",
     "pydicom.*",
+    "pycocotools.*",
 ]
 ignore_missing_imports = true
 

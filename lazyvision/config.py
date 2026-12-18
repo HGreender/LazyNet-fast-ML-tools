@@ -40,6 +40,13 @@ class SegmentationConfig:
     val_img_dirs: list[PathArg] | None = None
     val_mask_dirs: list[PathArg] | None = None
     mask_suffix: str | list[str] = "_mask"
+    # COCO: JSON-аннотации → бинарные маски. coco_ann_file взаимоисключен
+    # с train_img_dirs/train_mask_dirs (пары строятся из аннотаций);
+    # coco_masks_dir — куда рендерить маски (по умолчанию <папка_аннотаций>/coco_masks)
+    coco_ann_file: PathArg | None = None
+    coco_image_dir: PathArg | None = None
+    coco_categories: list[str | int] | None = None
+    coco_masks_dir: PathArg | None = None
     image_size: tuple = (512, 512)
     tile_size: int | None = None
     tile_stride: int | float | None = None
